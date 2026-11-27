@@ -182,57 +182,6 @@ class ExhibitionView(BaseView):
                     ticket.exhibitions.append(model)
 
 
-class TicketView(ScheduleValidationMixin, BaseView):
-    column_list = ("museum", "label", "price", "currency", "museum_pass",
-                   "min_age", "max_age", "is_student", "resident_municipality",
-                   "resident_country", "entry_policy", "validity")
-    column_searchable_list = ("label", "museum.name")
-    column_filters = ("museum.name", "museum_pass.name", "is_student",
-                      "price", "month_from", "month_to")
-    column_default_sort = "museum_id"
-    can_export = True
-
-    form_overrides = SCHEDULE_OVERRIDES
-    form_args = {**SCHEDULE_ARGS, "exhibitions": EXHIBITION_ARGS}
-    form_rules = [
-        rules.FieldSet(["museum", "label", "price", "currency", "notes"], "Basics"),
-        rules.FieldSet(["exhibitions"], "Covers these exhibitions"),
-        rules.FieldSet(["museum_pass", "is_student", "min_age", "max_age",
-                        "resident_country", "resident_municipality"], "Who it is for"),
-        rules.FieldSet(["entry_policy", "validity", "validity_value", "validity_unit"],
-                       "Booking and validity"),
-        rules.FieldSet(["month_from", "day_from", "month_to", "day_to"],
-                       "Season (leave empty for all year)"),
-        rules.FieldSet(["weekday", "week_of_month", "start_time", "end_time",
-                        "month", "day", "holidays"],
-                       "Special access rule (e.g. free first Monday, free on holidays)"),
-    ]
-
-    def on_model_change(self, form, model, is_created):
-        validity = getattr(model.validity, "value", model.validity)
-        if validity != "period":
-            model.validity_value = None       # only periods have a length
-            model.validity_unit = None
-        elif model.validity_value is None or model.validity_unit is None:
-            raise ValueError("A ticket valid for a period needs a length and a unit (e.g. 1 years)")
-        super().on_model_change(form, model, is_created)
-
-    @action("duplicate", "Duplicate", "Duplicate the selected tickets?")
-    def action_duplicate(self, ids):
-        try:
-            for t in self.session.scalars(db.select(models.Ticket).where(models.Ticket.id.in_(ids))):
-                values = {a.key: getattr(t, a.key) for a in inspect(models.Ticket).column_attrs
-                          if a.key not in ("id", "label")}
-                copy = models.Ticket(label=f"{t.label} (copy)", **values)
-                copy.exhibitions = list(t.exhibitions)
-                self.session.add(copy)
-            self.session.commit()
-            flash(f"Duplicated {len(ids)} tickets. Edit the copies to change their label or season.")
-        except Exception as ex:
-            self.session.rollback()
-            flash(f"Could not duplicate: {ex}", "error")
-
-
 class MuseumPassView(PassPricesMixin, BaseView):
     edit_template = "admin/museum_pass/edit.html"
     column_list = ("name", "includes_transport", "website")
@@ -343,7 +292,6 @@ admin.add_view(RoleView(models.Role, db.session, category="Accounts"))
 
 admin.add_view(MuseumView(models.Museum, db.session, category="Catalogue"))
 admin.add_view(ExhibitionView(models.Exhibition, db.session, category="Catalogue"))
-admin.add_view(TicketView(models.Ticket, db.session, category="Catalogue"))
 admin.add_view(MuseumPassView(models.MuseumPass, db.session, name="Passes", category="Catalogue"))
 admin.add_view(AudioguideView(models.Audioguide, db.session, category="Catalogue"))
 admin.add_view(GuidedVisitView(models.GuidedVisit, db.session, name="Guided visits", category="Catalogue"))
