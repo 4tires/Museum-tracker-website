@@ -3,7 +3,6 @@ from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.model.template import EndpointLinkRowAction
 from flask_admin.theme import Bootstrap4Theme
-from flask_login import current_user
 from flask_security import hash_password, current_user
 from flask_wtf import FlaskForm
 from markupsafe import Markup
@@ -65,16 +64,6 @@ class BaseView(AdminAccessMixin, ModelView):
         "created_at": _format_date,
         "updated_at": _format_date,
     }
-
-
-class OpeningHoursView(BaseView):
-    def is_accessible(self):
-        return current_user.is_authenticated and current_user.has_role("admin")
-
-    @expose("/", methods=["GET", "POST"])
-    def index(self):
-        museum = db.get_or_404(models.Museum, request.args.get("museum_id", type=int))
-        return self.render("museums/hours_edit.html", museum=museum)
 
 
 class UserView(BaseView):
