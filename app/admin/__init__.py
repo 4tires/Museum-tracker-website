@@ -1,4 +1,4 @@
-from flask import abort, redirect, request, url_for
+from flask import abort, flash, redirect, request, url_for
 from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.model.template import EndpointLinkRowAction
@@ -134,42 +134,6 @@ def _format_exhibition_status(view, context, model, name):
     if model.is_permanent:
         return "Permanent"
     return "Ended" if is_archived(model, date.today()) else "Current"
-
-
-class ExhibitionView(BaseView):
-    form_base_class = ExhibitionForm
-
-    column_list = ("name", "museum", "status", "start_date", "end_date", "image_url")
-    column_searchable_list = ("name", "museum.name")
-    column_filters = ("museum.name", "museum.city", "is_permanent", "start_date", "end_date")
-    column_default_sort = ("start_date", True)
-    column_formatters = {
-        **BaseView.column_formatters,
-        "status": _format_exhibition_status,
-        "start_date": _format_date,
-        "end_date": _format_date,
-        "image_url": _format_image,
-    }
-    column_labels = {"typical_duration_minutes": "Visit time (min)"}
-
-    form_columns = (
-        "museum", "name", "is_permanent", "start_date", "end_date",
-        "typical_duration_minutes", "short_description", "long_description",
-        "website", "image_url",
-    )
-    form_args = {
-        "is_permanent": {"description": "Permanent exhibitions have no end date."},
-        "typical_duration_minutes": {
-            "description": "Visit time recommended by the museum.",
-            "validators": [NumberRange(min=1)],
-        },
-    }
-
-    column_extra_row_actions = [
-        EndpointLinkRowAction(
-            "fa fa-eye", "museums.exhibition", id_arg="exhibition_id", title="View on site"
-        ),
-    ]
 
 class RoleView(BaseView):
     column_searchable_list = ("name",)
