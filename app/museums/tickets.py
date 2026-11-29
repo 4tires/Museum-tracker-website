@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
-from .exhibitions import exhibition_sort_key, is_archived
+from .exhibitions import exhibition_sort_key, is_archived, set_title as _set_title
 from .hours import rule_text
 from .periods import period_of, period_sort_key, period_text
 
@@ -328,27 +328,6 @@ def _audience_sort_key(t) -> tuple:
 
 
 # --- Coverage (what the ticket gives access to) ------------------------------
-
-def _set_title(ids: frozenset, current: list) -> str:
-    all_ids = frozenset(e.id for e in current)
-    by_id = {e.id: e for e in current}
-
-    if ids == all_ids:
-        return "All exhibitions"
-    if len(ids) == 1:
-        return by_id[next(iter(ids))].name
-
-    permanent = frozenset(e.id for e in current if e.is_permanent)
-    temporary = all_ids - permanent
-
-    if ids == temporary:
-        return "All temporary exhibitions"
-    if ids == permanent:
-        return "Permanent exhibitions"
-
-    names = [e.name for e in current if e.id in ids]
-    return " + ".join(names)
-
 
 def _column(ids: frozenset, current: list) -> Column:
     names = [e.name for e in current if e.id in ids]

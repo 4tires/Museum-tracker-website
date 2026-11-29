@@ -144,7 +144,7 @@ class ExhibitionView(BaseView):
     column_formatters = {**BaseView.column_formatters,
                          "start_date": _format_date, "end_date": _format_date,
                          "image_url": _format_image}
-    form_excluded_columns = ("tickets", "exhibition_visits",
+    form_excluded_columns = ("tickets", "opening_hours", "exhibition_visits",
                              "exhibition_wishlist", "exhibition_reviews")
     form_extra_fields = {
         "copy_tickets_from": QuerySelectField(

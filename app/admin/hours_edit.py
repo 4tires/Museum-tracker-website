@@ -8,6 +8,10 @@ database needs:
     rule  "Tue-Sun, 10:00-18:00, last entry 17:30"
       ->  six OpeningHours rows (one per weekday)
 
+A rule can be limited to some exhibitions of the museum (spaces with their
+own hours, e.g. a church inside a monastery). No exhibitions ticked = the
+whole museum, the same "no links" convention as tickets use.
+
 Nothing here talks to the database. The caller passes in the museum's existing
 rows and gets back unsaved OpeningHours objects plus a list of errors, so the
 same result can be shown as a preview or saved, and the logic can be tested
@@ -19,10 +23,13 @@ import re
 from calendar import month_name, monthrange
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import date, time
 from itertools import zip_longest
+from types import SimpleNamespace
+from typing import Optional
 
 from ..models import OpeningHours
+from ..museums.exhibitions import exhibition_sort_key, is_archived
 from ..museums.hours import WEEKDAYS, _fmt_hours, rule_text
 from ..museums.periods import period_of, period_sort_key, period_text
 
@@ -33,8 +40,11 @@ ORDINALS = {1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth", -1: "L
 MONTHS_FULL = list(month_name)[1:]
 
 
-def hours_context(museum, rules=None) -> dict:
+def hours_context(museum, rules=None, today: Optional[date] = None) -> dict:
     """Template variables the hours panel needs (prefixed so they can't clash with the edit page's)."""
+    today = today or date.today()
+    # Only current exhibitions can be picked; an ended one has no hours to show.
+    current = [e for e in sorted(museum.exhibitions, key=exhibition_sort_key) if not is_archived(e, today)]
     return dict(
         hours_rules=rules or [RuleInput()],
         hours_blank=RuleInput(),
@@ -42,6 +52,7 @@ def hours_context(museum, rules=None) -> dict:
         hours_weekdays=WEEKDAYS,
         hours_months=MONTHS_FULL,
         hours_ordinals=ORDINALS,
+        hours_exhibitions=[SimpleNamespace(id=e.id, name=e.name) for e in current],
     )
 
 
@@ -65,13 +76,14 @@ class RuleInput:
     is_special: bool = False
     label: str = ""
     notes: str = ""
+    exhibitions: list[str] = field(default_factory=list)   # exhibition ids; [] = whole museum
 
     @property
     def is_blank(self) -> bool:
         # The untouched rule block that is always on the page.
         return self.kind == "weekly" and not any(
             (self.days, self.closed, self.start_time, self.end_time, self.last_entry,
-             self.month_from, self.month_to, self.label, self.notes)
+             self.month_from, self.month_to, self.label, self.notes, self.exhibitions)
         )
 
 
@@ -100,6 +112,7 @@ def parse_rules(form) -> list[RuleInput]:
             month_to=get("month_to"), day_to=get("day_to"),
             is_special=bool(form.get(f"rules-{i}-is_special")),
             label=get("label"), notes=get("notes"),
+            exhibitions=form.getlist(f"rules-{i}-exhibitions"),
         )
         if not rule.is_blank:
             rules.append(rule)
@@ -227,6 +240,13 @@ class RowText:
     last_entry: str
     label: str
     notes: str
+    spaces: str = ""   # "Whole museum" or "Church, Cloister"
+
+
+def spaces_text(h) -> str:
+    if not h.exhibitions:
+        return "Whole museum"
+    return ", ".join(e.name for e in sorted(h.exhibitions, key=exhibition_sort_key))
 
 
 def describe(h) -> RowText:
@@ -234,6 +254,7 @@ def describe(h) -> RowText:
     return RowText(
         when=rule_text(h), period=period_text(*period_of(h)),
         hours=hours, last_entry=last_entry, label=h.label or "", notes=h.notes or "",
+        spaces=spaces_text(h),
     )
 
 
@@ -245,6 +266,8 @@ class ExistingRow:
 
 def _edit_sort_key(h):
     return (
+        1 if h.exhibitions else 0,                 # whole-museum rows first, then each space
+        spaces_text(h),
         1 if (h.month or h.holidays) else 0,       # weekly rows first, dates/holidays after
         period_sort_key(period_of(h)),
         h.month or 0, h.day or 0,
@@ -260,17 +283,39 @@ def existing_rows(rows) -> list[ExistingRow]:
 
 # --- Preview / save --------------------------------------------------------------
 
+def _space_ids(h) -> frozenset:
+    return frozenset(e.id for e in h.exhibitions)
+
+
 def _identity(h) -> tuple:
-    """Two rows with the same identity say the same thing (label and notes don't count)."""
+    """Two rows with the same identity say the same thing (label and notes don't count).
+    The church's Tuesday hours are not a duplicate of the museum's Tuesday hours."""
     return (h.weekday, h.week_of_month, h.month, h.day, bool(h.holidays), *period_of(h),
-            bool(h.is_closed), h.start_time, h.end_time)
+            bool(h.is_closed), h.start_time, h.end_time, _space_ids(h))
 
 
 def _slot(h):
-    """(weekday, period) for a plain weekly row, else None. Used to warn about a second slot."""
+    """(weekday, period, spaces) for a plain weekly row, else None. Used to warn about a second slot."""
     plain = (h.weekday is not None and h.week_of_month is None and h.month is None
              and not h.holidays and not h.is_special)
-    return (h.weekday, period_of(h)) if plain else None
+    return (h.weekday, period_of(h), _space_ids(h)) if plain else None
+
+
+def _pick_exhibitions(raw_ids, exhibitions, errors: list) -> list:
+    """Form values -> this museum's Exhibition objects, in display order."""
+    by_id = {e.id: e for e in exhibitions}
+    picked = []
+    for raw in raw_ids:
+        try:
+            e = by_id.get(int(raw))
+        except ValueError:
+            e = None
+        if e is None:
+            errors.append("Choose exhibitions of this museum only")
+            return []
+        if e not in picked:
+            picked.append(e)
+    return sorted(picked, key=exhibition_sort_key)
 
 
 @dataclass
@@ -299,7 +344,8 @@ class Expansion:
         return not self.errors and bool(self.to_add)
 
 
-def expand_rules(rules, museum_id: int, existing) -> Expansion:
+def expand_rules(rules, museum_id: int, existing, exhibitions) -> Expansion:
+    """`exhibitions` is the museum's exhibition list (to resolve the ticked spaces)."""
     result = Expansion()
     if not rules:
         result.errors.append("Add at least one rule")
@@ -310,8 +356,10 @@ def expand_rules(rules, museum_id: int, existing) -> Expansion:
 
     for n, rule in enumerate(rules, start=1):
         errors: list[str] = []
+        spaces = _pick_exhibitions(rule.exhibitions, exhibitions, errors)
         for values in _expand_rule(rule, errors):
-            row = OpeningHours(museum_id=museum_id, **values)
+            # A fresh list per row: rows must not share one list object.
+            row = OpeningHours(museum_id=museum_id, exhibitions=list(spaces), **values)
             duplicate = _identity(row) in seen
             seen.add(_identity(row))
 
@@ -319,7 +367,8 @@ def expand_rules(rules, museum_id: int, existing) -> Expansion:
             slot = _slot(row)
             if slot and not duplicate:
                 if slots[slot]:
-                    warning = (f"{WEEKDAYS[row.weekday]} already has hours in this period, so this "
+                    where = "" if not spaces else f" for {spaces_text(row)}"
+                    warning = (f"{WEEKDAYS[row.weekday]} already has hours{where} in this period, so this "
                                "adds a second opening slot. Delete the old row to replace it.")
                 slots[slot] += 1
             result.rows.append(NewRow(row, describe(row), duplicate, warning))
@@ -334,27 +383,58 @@ def _row_name(h) -> str:
     return f"{text.when} {text.period}".strip()
 
 
-def bulk_update(rows, form):
+EXHIBITION_MODES = {"add", "remove", "replace", "museum"}
+
+
+def _new_spaces(h, mode: str, chosen: list) -> list:
+    current = list(h.exhibitions)
+    if mode == "add":
+        new = current + [e for e in chosen if e not in current]
+    elif mode == "remove":
+        new = [e for e in current if e not in chosen]
+    elif mode == "replace":
+        new = list(chosen)
+    else:   # "museum": no links = the whole museum
+        new = []
+    return sorted(new, key=exhibition_sort_key)
+
+
+def bulk_update(rows, form, exhibitions=()):
     """Apply the 'change selected' fields to rows. Returns (count, errors).
 
     Only the filled-in fields change. Times apply to open rows (a closed row has
-    no times); notes apply to every selected row. Nothing is changed if any
-    row would end up invalid.
+    no times); notes and spaces apply to every selected row. Nothing is changed
+    if any row would end up invalid.
     """
     errors: list[str] = []
+    mode = form.get("bulk_exhibition_mode", "").strip()
+    chosen = []
+    if mode:
+        if mode not in EXHIBITION_MODES:
+            errors.append("Choose what to do with the spaces")
+        else:
+            chosen = _pick_exhibitions(form.getlist("bulk_exhibition_ids"), exhibitions, errors)
+            if mode != "museum" and not chosen and not errors:
+                errors.append("Pick at least one exhibition to add, remove or replace with")
     start = _time(form.get("bulk_start", "").strip(), "Start time", errors)
     end = _time(form.get("bulk_end", "").strip(), "End time", errors)
     last = _time(form.get("bulk_last_entry", "").strip(), "Last entry", errors)
     notes = form.get("bulk_notes", "").strip()
     clear_last = form.get("bulk_clear_last_entry") == "1"
 
-    if not errors and start is None and end is None and last is None and not notes and not clear_last:
+    if (not errors and start is None and end is None and last is None and not notes
+            and not clear_last and not mode):
         errors.append("Fill in at least one field to change")
     if errors:
         return 0, errors
 
     plan = []
     for h in rows:
+        # "Remove" must not empty the list by accident: no spaces means the whole museum.
+        if mode == "remove" and h.exhibitions and not _new_spaces(h, mode, chosen):
+            errors.append(f"{_row_name(h)}: removing its last space would make it the whole museum's hours. "
+                          "Use 'Whole museum' for that, or delete the row")
+            continue
         if h.is_closed:
             plan.append((h, None, None, None))
             continue
@@ -374,4 +454,6 @@ def bulk_update(rows, form):
             h.start_time, h.end_time, h.last_entry = s, e, l
         if notes:
             h.notes = notes
+        if mode:
+            h.exhibitions = _new_spaces(h, mode, chosen)
     return len(plan), []

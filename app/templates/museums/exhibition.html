@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note %}
+{% from "macros.html" import note, hours_block %}
 
 {% block title %}Museum Tracker · {{ exhibition.name }}{% endblock %}
 
@@ -57,6 +57,19 @@
         <p class="muted">No description yet.</p>
       {% endif %}
     </section>
+
+    {% if not archived %}
+      <section class="opening-hours">
+        <h2>Opening hours</h2>
+        {% if hours.is_empty %}
+          <p class="muted">
+            Same as the <a href="{{ url_for('museums.museum', museum_id=museum.id) }}">museum's opening hours</a>.
+          </p>
+        {% else %}
+          {{ hours_block(hours, "hours-exhibition") }}
+        {% endif %}
+      </section>
+    {% endif %}
 
     {% if guided_visits %}
       <section class="guided-visits">

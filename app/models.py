@@ -1,5 +1,5 @@
-from sqlalchemy import String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Table, Column, Enum, Integer, Time, Index, text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import event, String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Table, Column, Enum, Integer, Time, Index, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship, Session
 from flask_security import UserMixin, RoleMixin
 
 from .extensions import db
@@ -251,6 +251,12 @@ class Exhibition(db.Model):
     museum: Mapped["Museum"] = relationship(back_populates="exhibitions")
     tickets: Mapped[list["Ticket"]] = relationship(
         secondary="ticket_exhibition", back_populates="exhibitions"
+    )
+    # Read-only: hours are linked from the OpeningHours side (OpeningHours.exhibitions).
+    # viewonly keeps unsaved preview rows in the admin out of this list, so a
+    # later flush can't save them by accident.
+    opening_hours: Mapped[list["OpeningHours"]] = relationship(
+        secondary="opening_hours_exhibition", viewonly=True
     )
 
     def __repr__(self) -> str:
@@ -603,6 +609,8 @@ class OpeningHours(ScheduleConditionsMixin, db.Model):
 
     # Relationships
     museum: Mapped["Museum"] = relationship(back_populates="opening_hours")
+    # Which spaces of the museum the row applies to. No links = the whole museum.
+    exhibitions: Mapped[list["Exhibition"]] = relationship(secondary="opening_hours_exhibition")
 
     def __repr__(self) -> str:
         return f"OpeningHours(id={self.id!r}, museum_id={self.museum_id!r})"
@@ -613,6 +621,33 @@ class OpeningHours(ScheduleConditionsMixin, db.Model):
         if self.is_closed:
             return "Closed"
         return f"{self.start_time} - {self.end_time}"
+
+# Middle table: which exhibitions (spaces) an opening-hours row applies to.
+# A row with no links here is the whole museum's hours.
+opening_hours_exhibition = Table(
+    "opening_hours_exhibition",
+    db.metadata,
+    Column("opening_hours_id", ForeignKey("opening_hours.id", ondelete="CASCADE"), primary_key=True),
+    Column("exhibition_id", ForeignKey("exhibition.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+@event.listens_for(Session, "before_flush")
+def _delete_orphaned_space_hours(session, flush_context, instances):
+    """Deleting an exhibition also deletes the hours that applied only to it.
+
+    The CASCADE above removes the link rows, which would leave those hours with
+    no links, and "no links" means the whole museum: the church's hours would
+    silently become the museum's. Rows also linked to another exhibition that
+    stays are kept (they just lose the deleted one).
+    """
+    gone = {o for o in session.deleted if isinstance(o, Exhibition)}
+    if not gone:
+        return
+    for exhibition in gone:
+        for h in exhibition.opening_hours:
+            if h not in session.deleted and all(e in gone for e in h.exhibitions):
+                session.delete(h)
 
 class Language(db.Model):
     __tablename__ = "languages"

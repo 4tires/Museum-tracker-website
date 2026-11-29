@@ -4,9 +4,9 @@ from flask import Blueprint, render_template
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models import Museum, MuseumPass, Ticket, Exhibition, Audioguide, GuidedVisit
+from app.models import Museum, MuseumPass, Ticket, Exhibition, Audioguide, GuidedVisit, OpeningHours
 from .exhibitions import split_exhibitions, is_archived
-from .hours import build_opening_hours
+from .hours import build_museum_hours, build_opening_hours
 from .tickets import build_tickets
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
@@ -36,7 +36,7 @@ def _load_museum(museum_id):
         museum_id,
         options=[
             selectinload(Museum.exhibitions),
-            selectinload(Museum.opening_hours),
+            selectinload(Museum.opening_hours).selectinload(OpeningHours.exhibitions),
             selectinload(Museum.languages),
             selectinload(Museum.audioguides).selectinload(Audioguide.languages),
             selectinload(Museum.guided_visits).selectinload(GuidedVisit.exhibition),
@@ -54,7 +54,7 @@ def _load_museum(museum_id):
 def museum(museum_id):
     museum = _load_museum(museum_id)
     today = date.today()
-    hours = build_opening_hours(museum.opening_hours)
+    hours = build_museum_hours(museum.opening_hours, museum.exhibitions, today)
     exhibitions = split_exhibitions(museum.exhibitions, today)
     tickets = build_tickets(museum.tickets, museum.exhibitions, today)
     audioguides = build_audioguides(museum.audioguides)
@@ -85,11 +85,15 @@ def exhibition(exhibition_id):
     visits = db.session.execute(
         db.select(GuidedVisit).where(GuidedVisit.exhibition_id == exhibition.id)
     ).scalars().all()
+    archived = is_archived(exhibition, today)
+    # This space's own hours (rows linked to it). Empty = it follows the museum's hours.
+    hours = build_opening_hours(exhibition.opening_hours)
     return render_template(
         "museums/exhibition.html",
         exhibition=exhibition,
         museum=exhibition.museum,
-        archived=is_archived(exhibition, today),
+        archived=archived,
+        hours=hours,
         duration=(
             duration_text(exhibition.typical_duration_minutes)
             if exhibition.typical_duration_minutes

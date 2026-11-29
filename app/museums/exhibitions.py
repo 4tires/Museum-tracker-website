@@ -3,8 +3,8 @@
 An exhibition is archived once its end date is before today. Permanent
 exhibitions (no end date) and open-ended ones never expire; upcoming ones
 (start date in the future) still count as current. The museum page, the
-archive page and the ticket grid all use is_archived(), so they cannot
-disagree about what is still on.
+archive page, the ticket grid and the opening hours of spaces all use
+is_archived(), so they cannot disagree about what is still on.
 """
 
 from dataclasses import dataclass, field
@@ -45,3 +45,29 @@ def split_exhibitions(exhibitions, today: date) -> ExhibitionSplit:
     # Archive: most recently ended first.
     result.archived.sort(key=lambda e: e.end_date, reverse=True)
     return result
+
+
+def set_title(ids: frozenset, current: list) -> str:
+    """Name for a set of exhibitions: "All exhibitions", one name, or "A + B".
+
+    `current` is the museum's current exhibitions in display order. Used for the
+    ticket columns and for spaces with their own opening hours.
+    """
+    all_ids = frozenset(e.id for e in current)
+    by_id = {e.id: e for e in current}
+
+    if ids == all_ids:
+        return "All exhibitions"
+    if len(ids) == 1:
+        return by_id[next(iter(ids))].name
+
+    permanent = frozenset(e.id for e in current if e.is_permanent)
+    temporary = all_ids - permanent
+
+    if ids == temporary:
+        return "All temporary exhibitions"
+    if ids == permanent:
+        return "Permanent exhibitions"
+
+    names = [e.name for e in current if e.id in ids]
+    return " + ".join(names)

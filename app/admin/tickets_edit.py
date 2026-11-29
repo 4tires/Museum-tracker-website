@@ -344,6 +344,11 @@ class PlannedRow:
     target: Optional[object]
     view: RowView
 
+    @property
+    def season(self) -> str:
+        v = self.values
+        return _season_text((v["month_from"], v["day_from"], v["month_to"], v["day_to"]))
+
 @dataclass
 class Plan:
     rows: list[PlannedRow] = field(default_factory=list)

@@ -37,6 +37,22 @@
             </select>
         </div>
 
+        {# Spaces: no exhibition ticked = the whole museum (same convention as tickets) #}
+        {% if hours_exhibitions %}
+        <div class="form-group">
+            <label>Applies to</label>
+            <div class="d-flex flex-wrap">
+                {% for e in hours_exhibitions %}
+                <div class="form-check form-check-inline mr-3">
+                    <input class="form-check-input" type="checkbox" name="rules-{{ i }}-exhibitions" value="{{ e.id }}" id="rules-{{ i }}-ex-{{ e.id }}" {% if e.id|string in r.exhibitions %}checked{% endif %}>
+                    <label class="form-check-label" for="rules-{{ i }}-ex-{{ e.id }}">{{ e.name }}</label>
+                </div>
+                {% endfor %}
+            </div>
+            <small class="form-text text-muted">Leave all unticked for the whole museum. Tick a space only when it keeps its own hours (e.g. a church inside a monastery).</small>
+        </div>
+        {% endif %}
+
         {# Weekdays #}
         <div class="rule-weekly">
             <div class="form-group">
@@ -171,6 +187,7 @@
         <thead>
             <tr>
                 <th></th>
+                <th>Applies to</th>
                 <th>When</th>
                 <th>Period</th>
                 <th>Hours</th>
@@ -182,6 +199,7 @@
             {% for e in hours_existing %}
             <tr>
                 <td><input type="checkbox" name="selected" value="{{ e.id }}"></td>
+                <td>{{ e.text.spaces }}</td>
                 <td>{{ e.text.when }}</td>
                 <td>{{ e.text.period }}</td>
                 <td>{{ e.text.hours }}</td>
@@ -218,6 +236,30 @@
         <label>Notes</label>
         <input type="text" class="form-control" name="bulk_notes">
     </div>
+    {% if hours_exhibitions %}
+    <div class="form-group">
+        <label>Applies to</label>
+        <div class="form-row align-items-center">
+            <div class="col-auto">
+                <select class="form-control" name="bulk_exhibition_mode">
+                    <option value="">Don't change</option>
+                    <option value="add">Add these spaces</option>
+                    <option value="remove">Remove these spaces</option>
+                    <option value="replace">Replace with these spaces</option>
+                    <option value="museum">Whole museum (remove all spaces)</option>
+                </select>
+            </div>
+            <div class="col d-flex flex-wrap">
+                {% for e in hours_exhibitions %}
+                <div class="form-check form-check-inline mr-3">
+                    <input class="form-check-input" type="checkbox" name="bulk_exhibition_ids" value="{{ e.id }}" id="bulk-ex-{{ e.id }}">
+                    <label class="form-check-label" for="bulk-ex-{{ e.id }}">{{ e.name }}</label>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
     <button type="submit" name="action" value="bulk_update" class="btn btn-primary">Apply to selected</button>
     <button type="submit" name="action" value="delete" class="btn btn-danger" onclick="return confirm('Delete selected rows?')">Delete selected</button>
 </form>

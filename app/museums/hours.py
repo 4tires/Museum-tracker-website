@@ -19,11 +19,19 @@ Every row lands in exactly one group, so nothing is silently dropped.
 There is no date logic: rows stay on the page until they are changed or
 deleted in the database, and periods never wrap the new year (a winter
 schedule that crosses 1 Jan is stored as two periods).
+
+Spaces with their own hours (e.g. the church of Mosteiro dos Jerónimos) work
+like tickets: a row linked to exhibitions through opening_hours_exhibition
+applies to those spaces only, and a row with no links is the whole museum.
+build_museum_hours() keeps the museum-wide rows as they are, then groups the
+linked rows by their exact set of current exhibitions; each set gets its own
+block on the page, built with build_opening_hours() like the museum's.
 """
 
 from dataclasses import dataclass, field
 from datetime import time
 from typing import Iterable, Optional
+from .exhibitions import exhibition_sort_key, is_archived, set_title
 from .periods import FULL_MONTHS, MONTHS, period_of, period_sort_key, period_text
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -201,3 +209,57 @@ def build_opening_hours(rows: Iterable) -> OpeningHoursView:
         for h in sorted(closure_rows, key=_closure_sort_key)
     ]
     return OpeningHoursView(regular=regular, special=special, closures=closures)
+
+
+# --- Spaces with their own hours -------------------------------------------
+
+@dataclass
+class SpaceHours:
+    title: str             # "Church", "Church + Cloister", like the ticket columns
+    exhibitions: list      # the current Exhibition objects of the set, for links
+    hours: OpeningHoursView
+
+
+@dataclass
+class MuseumHours:
+    museum: OpeningHoursView                               # rows with no exhibition links
+    spaces: list[SpaceHours] = field(default_factory=list)
+
+    @property
+    def is_empty(self) -> bool:
+        return self.museum.is_empty and not self.spaces
+
+
+def build_museum_hours(rows: Iterable, exhibitions: Iterable, today) -> MuseumHours:
+    """Split a museum's rows into the museum-wide hours and one block per set of spaces.
+
+    `exhibitions` is the museum's full list; archived ones are dropped here, the
+    same way the ticket grid does it. A row linked only to archived exhibitions
+    is hidden (it isn't the whole museum's, and its space is gone).
+    """
+    current = sorted((e for e in exhibitions if not is_archived(e, today)), key=exhibition_sort_key)
+    position = {e.id: i for i, e in enumerate(current)}
+
+    museum_rows = []
+    by_set: dict[frozenset, list] = {}
+    for h in rows:
+        if not h.exhibitions:
+            museum_rows.append(h)
+            continue
+        ids = frozenset(e.id for e in h.exhibitions if e.id in position)
+        if ids:
+            by_set.setdefault(ids, []).append(h)
+
+    def set_key(ids):
+        # Same order as the exhibition list, single spaces before combinations.
+        return (min(position[i] for i in ids), len(ids), sorted(position[i] for i in ids))
+
+    spaces = [
+        SpaceHours(
+            title=set_title(ids, current),
+            exhibitions=[e for e in current if e.id in ids],
+            hours=build_opening_hours(by_set[ids]),
+        )
+        for ids in sorted(by_set, key=set_key)
+    ]
+    return MuseumHours(museum=build_opening_hours(museum_rows), spaces=spaces)

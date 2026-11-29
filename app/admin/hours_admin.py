@@ -34,7 +34,7 @@ class MuseumHoursMixin:
         # Preview / save of new rules: called with fetch(), answers with JSON.
         if action in ("preview", "save"):
             rules = parse_rules(request.form)
-            expansion = expand_rules(rules, museum.id, museum.opening_hours)
+            expansion = expand_rules(rules, museum.id, museum.opening_hours, museum.exhibitions)
             saved = False
             if action == "save":
                 if expansion.can_save:
@@ -58,7 +58,7 @@ class MuseumHoursMixin:
             self.session.commit()
             flash(f"Deleted {len(selected)} rows.")
         elif action == "bulk_update":
-            count, errors = bulk_update(selected, request.form)
+            count, errors = bulk_update(selected, request.form, museum.exhibitions)
             if errors:
                 for e in errors:
                     flash(e)

@@ -3,13 +3,6 @@
 
 {% macro season_row(i) %}
   <div class="season-row form-row align-items-end mb-2">
-    <div class="form-group col-md-3 mb-0 season-price-field">
-      <label class="small mb-0">Price</label>
-      <div class="input-group">
-        <input class="form-control" name="seasons-{{ i }}-price" inputmode="decimal" placeholder="0.00" autocomplete="off">
-        <div class="input-group-append"><span class="input-group-text season-currency">EUR</span></div>
-      </div>
-    </div>
     <div class="form-group col-md-4 mb-0">
       <label class="small mb-0">From <span class="text-muted">(day, month)</span></label>
       <div class="input-group">
@@ -31,13 +24,15 @@
       </div>
     </div>
     <div class="col-md-1 mb-0 text-right">
-      <button type="button" class="btn btn-sm btn-outline-danger season-remove" title="Remove this price">&times;</button>
+      <button type="button" class="btn btn-sm btn-outline-danger season-remove" title="Remove this period">&times;</button>
     </div>
   </div>
 {% endmacro %}
 
 <style>
   #tickets-panel { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #ddd; }
+  #ticket-batch-rows.editing .ticket-row-duplicate,
+  #ticket-batch-rows.editing .ticket-row-remove { display: none; }
   #tickets-panel .ticket-row td { vertical-align: middle; }
   #tickets-panel .ticket-group td { background: rgba(0, 0, 0, .05); }
   #tickets-bulk-form { position: sticky; top: 0; z-index: 5; max-height: 90vh; overflow-y: auto; }
@@ -338,27 +333,16 @@
 
       <div class="modal-body">
         <div class="form-row align-items-end">
-          <div class="form-group col-md-3" id="ticket-single-fields">
-            <label>Ticket label</label>
-            <input class="form-control" name="label" maxlength="100" autocomplete="off">
-          </div>
           <div class="form-group col-md-2">
             <label>Currency</label>
             <input class="form-control" name="currency" maxlength="3" value="EUR">
           </div>
-          <div class="form-group col-md-3" id="ticket-single-pass">
-            <label>Museum pass</label>
-            <select class="form-control" name="pass_id">
-              <option value="">None</option>
-              {% for p in ticket_passes %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
-            </select>
-          </div>
         </div>
 
-        <div id="ticket-batch-editor" hidden>
+        <div id="ticket-batch-editor">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div>
-              <h6 class="mb-0">Tickets to create</h6>
+              <h6 class="mb-0" id="ticket-rows-title">Tickets to create</h6>
               <p class="small text-muted mb-0">Each row is a ticket. Its price applies to every season period below.</p>
             </div>
             <button type="button" class="btn btn-sm btn-outline-primary" id="ticket-row-add">+ Add ticket</button>
@@ -378,13 +362,12 @@
           <input type="hidden" name="ticket_rows" value="[]">
         </div>
 
-        <h6 class="mb-1">Prices</h6>
+        <h6 class="mb-1">Season</h6>
         <p class="small text-muted mb-2" id="ticket-season-help">
-          Leave the dates empty if the price is valid all year. To sell the same ticket at different prices in
-          different seasons, add a price for each one.
+          Leave the dates empty if the prices are valid all year.
         </p>
         <div id="ticket-seasons">{{ season_row(0) }}</div>
-        <p class="mt-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="season-add">+ Add a price for another season</button></p>
+        <p class="mt-2"><button type="button" class="btn btn-sm btn-outline-secondary" id="season-add">+ Add another season period</button></p>
 
         <details data-fields="schedule_kind start_time end_time">
           <summary>Only on certain days or times</summary>
@@ -552,13 +535,15 @@
     var preview = document.getElementById("ticket-preview");
     var url = form.dataset.url;
     var mode = "add";
-    var batchMode = true;
     var nextSeason = 1;
 
-    var PLAIN = ["label", "currency", "pass_id", "notes", "entry_policy", "validity", "validity_value",
-                 "validity_unit", "min_age", "max_age", "resident_country", "resident_municipality",
+    // Settings shared by every row (form fields) ...
+    var PLAIN = ["currency", "notes", "entry_policy", "validity", "validity_value", "validity_unit",
                  "schedule_kind", "weekday", "week_of_month", "month", "day", "start_time", "end_time"];
-    var SEASON = ["price", "month_from", "day_from", "month_to", "day_to"];
+    // ... the columns of a ticket row (sent as JSON in ticket_rows) ...
+    var ROW = ["label", "pass_id", "min_age", "max_age", "resident_country", "resident_municipality", "is_student"];
+    // ... and the season period (the price is a row column).
+    var SEASON = ["month_from", "day_from", "month_to", "day_to"];
 
     function setField(name, value) {
       var el = form.elements[name];
@@ -573,8 +558,6 @@
       form.querySelectorAll(".sch-weekday").forEach(function (el) { el.hidden = kind !== "weekday"; });
       form.querySelectorAll(".sch-date").forEach(function (el) { el.hidden = kind !== "date"; });
       form.querySelectorAll(".validity-period").forEach(function (el) { el.hidden = form.elements.validity.value !== "period"; });
-      var currency = (form.elements.currency.value || "EUR").toUpperCase();
-      form.querySelectorAll(".season-currency").forEach(function (el) { el.textContent = currency; });
     }
 
     // Open a section when it holds something that isn't the default.
@@ -619,9 +602,10 @@
       ticketRowsInput.value = JSON.stringify(readBatchRows());
     }
 
+    // add: an empty table that can grow. edit: one pre-filled row (it changes that ticket).
+    // duplicate: one pre-filled row as a new ticket; more rows can be added.
     function openModal(kind, id) {
       mode = kind;
-      batchMode = kind === "add";
       form.reset();
       seasons.querySelectorAll(".season-row:not(:first-child)").forEach(function (row) { row.remove(); });
       batchRows.innerHTML = "";
@@ -631,39 +615,35 @@
       var t = id ? data.tickets[id] : null;
       if (t) {
         PLAIN.forEach(function (name) { setField(name, t[name]); });
-        setField("is_student", t.is_student);
         SEASON.forEach(function (name) { setField("seasons-0-" + name, t.season[name]); });
+        var values = { price: t.season.price };
+        ROW.forEach(function (name) { values[name] = t[name]; });
+        addBatchRow(values);
+      } else {
+        addBatchRow();
       }
       var ids = t ? t.exhibition_ids : data.defaultExhibitions;
       form.querySelectorAll('input[name="exhibition_ids"]').forEach(function (box) {
         box.checked = ids.indexOf(parseInt(box.value, 10)) !== -1;
       });
 
-      form.elements.ticket_id.value = kind === "edit" ? id : "";
+      var editing = kind === "edit";
+      form.elements.ticket_id.value = editing ? id : "";
       document.getElementById("ticket-modal-title").textContent =
-        kind === "edit" ? "Edit ticket" : kind === "duplicate" ? "Duplicate ticket" : "Add tickets";
-      document.getElementById("ticket-delete").hidden = kind !== "edit";
-      document.getElementById("ticket-single-fields").hidden = batchMode;
-      document.getElementById("ticket-single-pass").hidden = batchMode;
-      document.getElementById("ticket-batch-editor").hidden = !batchMode;
-      form.querySelectorAll(".ticket-single-audience, .student-single-field").forEach(function (el) { el.hidden = batchMode; });
-      form.querySelectorAll(".season-price-field").forEach(function (el) { el.hidden = batchMode; });
-      document.getElementById("season-add").hidden = kind === "edit";   // editing changes one row
-      document.getElementById("season-add").textContent = batchMode
-        ? "+ Add another shared season period" : "+ Add a price for another season";
-      document.getElementById("ticket-season-help").textContent = batchMode
-        ? "Season dates apply to every ticket row. Each row's price is used for every season period."
-        : "Leave the dates empty if the price is valid all year. To sell the same ticket at different prices in different seasons, add a price for each one.";
-      if (batchMode) addBatchRow();
+        editing ? "Edit ticket" : kind === "duplicate" ? "Duplicate ticket" : "Add tickets";
+      document.getElementById("ticket-rows-title").textContent = editing ? "Ticket" : "Tickets to create";
+      document.getElementById("ticket-delete").hidden = !editing;
+      // Editing changes exactly one ticket in one period: no extra rows or periods.
+      document.getElementById("ticket-row-add").hidden = editing;
+      batchRows.classList.toggle("editing", editing);
+      document.getElementById("season-add").hidden = editing;
       syncBatchRows();
       sync();
       openFilledSections();
       $(modalEl).one("shown.bs.modal", function () {
-        if (batchMode) batchRows.querySelector('[data-field="label"]').focus();
-        else {
-          form.elements.label.focus();
-          if (kind === "duplicate") form.elements.label.select();
-        }
+        var label = batchRows.querySelector('[data-field="label"]');
+        label.focus();
+        if (kind === "duplicate") label.select();
       });
       $(modalEl).modal("show");
     }
@@ -708,9 +688,8 @@
 
     form.querySelectorAll("[data-ticket]").forEach(function (button) {
       button.addEventListener("click", function () {
-        if (batchMode) syncBatchRows();
-        var action = batchMode ? "batch_" + button.dataset.ticket : button.dataset.ticket;
-        post(form, action, {}, preview);
+        syncBatchRows();
+        post(form, button.dataset.ticket, {}, preview);
       });
     });
 
