@@ -6,7 +6,7 @@ from flask_admin.theme import Bootstrap4Theme
 from flask_security import hash_password, current_user
 from flask_wtf import FlaskForm
 from markupsafe import Markup
-from wtforms import PasswordField
+from wtforms import PasswordField, SelectField
 from wtforms.validators import NumberRange
 from datetime import date
 from flask_admin.actions import action
@@ -82,17 +82,38 @@ class UserView(BaseView):
             raise ValueError("A password is required for new users.")
 
 
+def _coerce_lockers(value):
+    """Select value -> has_lockers: "" = unknown (None), "1" = yes, "0" = no.
+    Also accepts the model's own None/True/False when the form is filled from a row."""
+    if value in (None, "", "None"):
+        return None
+    return value in (True, "1", "True")
+
+
 class MuseumView(MuseumTicketsMixin, MuseumHoursMixin, BaseView):
     edit_template = "admin/museum/edit.html"
     column_list = ("name", "city", "country", "image_url", "website")
     column_searchable_list = ("name", "city")
     column_filters = ("country", "city")
     column_formatters = {**BaseView.column_formatters, "image_url": _format_image}
-    form_excluded_columns = (
-        "created_at", "updated_at",
-        "tickets", "exhibitions", "opening_hours", "audioguides", "guided_visits",
-        "museum_visits", "museum_wishlist", "museum_reviews",
+    # An explicit list sets the order on the form, so payment methods sit right
+    # above payment notes instead of at the end with the other relationships.
+    # (It replaces form_excluded_columns: anything not listed isn't on the form.)
+    form_columns = (
+        "name", "city", "country", "address", "website", "image_url",
+        "description", "notes", "languages",
+        "has_lockers", "locker_notes",
+        "payment_methods", "payment_notes",
     )
+    # A checkbox can only say yes/no; has_lockers also needs "unknown" (None).
+    form_overrides = {"has_lockers": SelectField}
+    form_args = {
+        "has_lockers": {
+            "label": "Lockers",
+            "choices": [("", "Unknown"), ("1", "Yes"), ("0", "No")],
+            "coerce": _coerce_lockers,
+        },
+    }
     column_extra_row_actions = [
         EndpointLinkRowAction(
             "fa fa-eye", "museums.museum", id_arg="museum_id", title="View on site"

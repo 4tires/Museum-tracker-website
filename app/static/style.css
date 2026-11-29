@@ -111,6 +111,11 @@ body {
 .ticket-norm dt { font-weight: 600; }
 .ticket-norm dd { margin: 0; }
 
+/* Payment methods, under the ticket tables */
+.ticket-payment { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.ticket-payment dt { font-weight: 600; }
+.ticket-payment dd { margin: 0; }
+
 /* ---------- Login and register ---------- */
 .auth-card {
   max-width: 24rem;

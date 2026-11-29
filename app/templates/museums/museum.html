@@ -29,18 +29,10 @@
         <dt>Text languages</dt>
         <dd>{{ museum.languages | map(attribute="name") | sort | join(", ") }}</dd>
         {% endif %}
-        {% if museum.has_lockers is not none %}
         <dt>Lockers</dt>
         <dd>
-          {{ "Available" if museum.has_lockers else "Not available" }}{{ note(museum.locker_notes) }}
+          {% if museum.has_lockers is none %}Unknown{% elif museum.has_lockers %}Available{% else %}Not available{% endif %}{{ note(museum.locker_notes) }}
         </dd>
-        {% endif %}
-        {% if museum.payment_methods %}
-        <dt>Payment</dt>
-        <dd>
-          {{ museum.payment_methods | map(attribute="name") | sort | join(", ") }}{{ note(museum.payment_notes) }}
-        </dd>
-        {% endif %}
       </dl>
       </div>
     </header>
@@ -175,7 +167,11 @@
                   {% for row in s.rows %}
                     <tr>
                       <th scope="row">
-                        {{ row.audience }}
+                        {% if row.pass_url %}
+                          <a href="{{ row.pass_url }}" target="_blank" rel="noopener noreferrer">{{ row.audience }}</a>
+                        {% else %}
+                          {{ row.audience }}
+                        {% endif %}
                         {% if row.badge %}<br><span class="muted">{{ row.badge }}</span>{% endif %}
                       </th>
                       {% for cell in row.cells %}
@@ -222,6 +218,15 @@
             </div>
           </div>
         {% endfor %}
+      {% endif %}
+
+      {% if museum.payment_methods %}
+        <dl class="ticket-payment">
+          <dt>Payment methods:</dt>
+          <dd>
+            {{ museum.payment_methods | map(attribute="name") | sort | join(", ") }}{{ note(museum.payment_notes) }}
+          </dd>
+        </dl>
       {% endif %}
     </section>
 
