@@ -6,7 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import abort
 from .. import models
 from .tickets_edit import (
-EXHIBITION_MODES, change_exhibitions, plan_bulk_edit, plan_price_change, plan_tickets,
+EXHIBITION_MODES, change_exhibitions, plan_bulk_copy, plan_bulk_edit, plan_price_change,
+plan_tickets,
 tickets_context,
 )
 
@@ -44,6 +45,8 @@ class MuseumTicketsMixin:
             return self._change_prices(selected, commit=(action == "bulk_price"))
         if action in ("bulk_edit_preview", "bulk_edit"):
             return self._edit_tickets(museum, selected, commit=(action == "bulk_edit"))
+        if action in ("bulk_copy_preview", "bulk_copy"):
+            return self._copy_tickets(museum, selected, commit=(action == "bulk_copy"))
         if action == "bulk_exhibitions":
             return self._change_exhibitions(museum, selected)
         if action == "delete":
@@ -109,6 +112,8 @@ class MuseumTicketsMixin:
             for edit in edits:
                 for key, value in edit.values.items():
                     setattr(edit.ticket, key, value)
+                if edit.exhibitions is not None:
+                    edit.ticket.exhibitions = list(edit.exhibitions)
             try:
                 self.session.commit()
             except IntegrityError as error:
@@ -118,6 +123,26 @@ class MuseumTicketsMixin:
                 flash(f"Changed {len(edits)} ticket{'s' if len(edits) != 1 else ''}.")
                 return self._reply(saved=True)
         return self._reply(ticket_edits=edits, errors=errors)
+
+    def _copy_tickets(self, museum, selected, commit: bool):
+        copies, errors, warnings = plan_bulk_copy(
+            request.form, selected, tickets=museum.tickets, exhibitions=museum.exhibitions,
+            passes=self._passes(), today=date.today(),
+        )
+        if commit and not errors:
+            for copy in copies:
+                ticket = models.Ticket(museum_id=museum.id, **copy.values)
+                ticket.exhibitions = list(copy.exhibitions)
+                self.session.add(ticket)
+            try:
+                self.session.commit()
+            except IntegrityError as error:
+                self.session.rollback()
+                errors.append(f"The database rejected the copies: {error.orig}")
+            else:
+                flash(f"Created {len(copies)} cop{'y' if len(copies) == 1 else 'ies'}.")
+                return self._reply(saved=True)
+        return self._reply(ticket_copies=copies, errors=errors, warnings=warnings)
 
     def _change_exhibitions(self, museum, selected):
         mode = request.form.get("exhibition_mode", "")

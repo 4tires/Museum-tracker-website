@@ -110,13 +110,61 @@
 
       {# Other fields: only the ticked groups are changed on the selected tickets. #}
       <details class="mb-2" id="tickets-bulk-fields">
-        <summary>Change other fields</summary>
-        <p class="small text-muted mt-2 mb-1">Tick what to change; everything else stays as it is.</p>
+        <summary>Change or duplicate</summary>
+        <p class="small text-muted mt-2 mb-1">
+          Tick what to change; everything else stays as it is.
+          <strong>Apply</strong> changes the selected tickets; <strong>Duplicate</strong> keeps them and creates a changed copy of each one.
+        </p>
 
         <div class="bulk-group mb-2">
           <label class="mb-1"><input type="checkbox" name="bulk_groups" value="label"> Label</label>
+          <div class="bulk-inputs form-row align-items-center" hidden>
+            <div class="col-auto">
+              <select class="form-control form-control-sm" name="set_label_mode">
+                <option value="replace">replace text</option>
+                <option value="append">add to the end</option>
+                <option value="set">set to</option>
+              </select>
+            </div>
+            <div class="col-auto bulk-label-find"><input class="form-control form-control-sm" name="set_label_find" maxlength="100" placeholder="e.g. Exhibition A"></div>
+            <div class="col-auto bulk-label-find">with</div>
+            <div class="col-auto"><input class="form-control form-control-sm" name="set_label" maxlength="100" placeholder="e.g. Exhibition B"></div>
+          </div>
+        </div>
+
+        <div class="bulk-group mb-2">
+          <label class="mb-1"><input type="checkbox" name="bulk_groups" value="price"> Price</label>
           <div class="bulk-inputs form-row" hidden>
-            <div class="col-auto"><input class="form-control form-control-sm" name="set_label" maxlength="100" placeholder="e.g. Standard"></div>
+            <div class="col-auto">
+              <select class="form-control form-control-sm" name="set_price_mode">
+                <option value="percent">change by %</option>
+                <option value="add">change by amount</option>
+                <option value="set">set to</option>
+              </select>
+            </div>
+            <div class="col-auto">
+              <input class="form-control form-control-sm" name="set_price_amount" size="7" inputmode="decimal" placeholder="e.g. 5 or -2,50" autocomplete="off">
+            </div>
+          </div>
+        </div>
+
+        <div class="bulk-group mb-2">
+          <label class="mb-1"><input type="checkbox" name="bulk_groups" value="exhibitions"> Exhibitions</label>
+          <div class="bulk-inputs form-row align-items-center" hidden>
+            <div class="col-auto">
+              <select class="form-control form-control-sm" name="set_exhibition_mode">
+                <option value="replace">replace with</option>
+                <option value="add">add</option>
+                <option value="remove">remove</option>
+              </select>
+            </div>
+            <div class="col-auto">
+              {% for e in ticket_exhibitions %}
+                <label class="mr-2 mb-0 {{ 'text-muted' if e.archived }}">
+                  <input type="checkbox" name="set_exhibition_ids" value="{{ e.id }}"> {{ e.name }}{{ ' (archived)' if e.archived }}
+                </label>
+              {% endfor %}
+            </div>
           </div>
         </div>
 
@@ -256,8 +304,16 @@
           </div>
         </div>
 
-        <button type="button" class="btn btn-sm btn-secondary" data-bulk="bulk_edit_preview">Preview</button>
-        <button type="button" class="btn btn-sm btn-primary" data-bulk="bulk_edit">Apply</button>
+        <div class="d-flex flex-wrap">
+          <div class="mr-4 mb-1">
+            <button type="button" class="btn btn-sm btn-secondary" data-bulk="bulk_edit_preview">Preview changes</button>
+            <button type="button" class="btn btn-sm btn-primary" data-bulk="bulk_edit">Apply</button>
+          </div>
+          <div class="mb-1">
+            <button type="button" class="btn btn-sm btn-secondary" data-bulk="bulk_copy_preview">Preview copies</button>
+            <button type="button" class="btn btn-sm btn-success" data-bulk="bulk_copy">Duplicate</button>
+          </div>
+        </div>
       </details>
 
       <div>
@@ -306,7 +362,6 @@
               </td>
               <td class="text-nowrap text-right">
                 <button type="button" class="btn btn-sm btn-outline-secondary ticket-edit" data-id="{{ r.id }}">Edit</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary ticket-duplicate" data-id="{{ r.id }}" title="Start a new ticket from this one">Duplicate</button>
               </td>
             </tr>
           {% endfor %}
@@ -318,7 +373,7 @@
   {% endif %}
 </section>
 
-{# One form for adding, editing and duplicating. Filled by script from tickets-data. #}
+{# One form for adding and editing. Filled by script from tickets-data. #}
 <div class="modal fade" id="ticket-modal" tabindex="-1" role="dialog" aria-labelledby="ticket-modal-title" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
     <form class="modal-content" id="ticket-form" method="post" onsubmit="return false"
@@ -603,7 +658,6 @@
     }
 
     // add: an empty table that can grow. edit: one pre-filled row (it changes that ticket).
-    // duplicate: one pre-filled row as a new ticket; more rows can be added.
     function openModal(kind, id) {
       mode = kind;
       form.reset();
@@ -630,7 +684,7 @@
       var editing = kind === "edit";
       form.elements.ticket_id.value = editing ? id : "";
       document.getElementById("ticket-modal-title").textContent =
-        editing ? "Edit ticket" : kind === "duplicate" ? "Duplicate ticket" : "Add tickets";
+        editing ? "Edit ticket" : "Add tickets";
       document.getElementById("ticket-rows-title").textContent = editing ? "Ticket" : "Tickets to create";
       document.getElementById("ticket-delete").hidden = !editing;
       // Editing changes exactly one ticket in one period: no extra rows or periods.
@@ -641,9 +695,7 @@
       sync();
       openFilledSections();
       $(modalEl).one("shown.bs.modal", function () {
-        var label = batchRows.querySelector('[data-field="label"]');
-        label.focus();
-        if (kind === "duplicate") label.select();
+        batchRows.querySelector('[data-field="label"]').focus();
       });
       $(modalEl).modal("show");
     }
@@ -677,10 +729,10 @@
     document.getElementById("ticket-add").addEventListener("click", function () { openModal("add"); });
 
     panel.addEventListener("click", function (e) {
-      var button = e.target.closest(".ticket-edit, .ticket-duplicate");
+      var button = e.target.closest(".ticket-edit");
       if (!button) return;
       e.preventDefault();
-      openModal(button.classList.contains("ticket-duplicate") ? "duplicate" : "edit", button.dataset.id);
+      openModal("edit", button.dataset.id);
     });
 
     form.addEventListener("change", function () { sync(); });
@@ -778,6 +830,8 @@
       bulk.querySelectorAll(".bulk-group").forEach(function (group) {
         group.querySelector(".bulk-inputs").hidden = !group.querySelector('input[name="bulk_groups"]').checked;
       });
+      var labelMode = bulk.elements.set_label_mode.value;
+      bulk.querySelectorAll(".bulk-label-find").forEach(function (el) { el.hidden = labelMode !== "replace"; });
       var kind = bulk.elements.set_schedule_kind.value;
       bulk.querySelectorAll(".bulk-sch-weekday").forEach(function (el) { el.hidden = kind !== "weekday"; });
       bulk.querySelectorAll(".bulk-sch-date").forEach(function (el) { el.hidden = kind !== "date"; });
@@ -792,6 +846,7 @@
       button.addEventListener("click", function () {
         var action = button.dataset.bulk;
         if (action === "delete" && !confirm("Delete " + selectedBoxes().length + " selected ticket(s)?")) return;
+        if (action === "bulk_copy" && !confirm("Create a copy of " + selectedBoxes().length + " selected ticket(s)?")) return;
         if (action === "bulk_exhibitions" && bulk.elements.exhibition_mode.value === "replace" &&
             !confirm("Replace the exhibitions of the selected tickets?")) return;
         post(bulk, action, {}, result);

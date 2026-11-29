@@ -3,8 +3,14 @@ Everything that decides what a submitted form means lives here, with no Flask
 and no database access, so it can be tested on its own. tickets_admin.py only
 loads the rows, calls these functions and saves the result.
 The modal is always a table of rows. Adding means one or more rows, and 
-editing/duplicating means exactly one pre-filled row. Validation goes through 
+editing means exactly one pre-filled row. Validation goes through 
 one function that takes a row dict plus the shared settings.
+
+Several tickets at once (the box that appears when rows are ticked): the ticked
+field groups are applied to every selected ticket. "Apply" changes the tickets
+themselves; "Duplicate" leaves them alone and creates a changed copy of each one
+(e.g. the same tickets for another exhibition, or for another season with another
+price). Both go through _draft_changes(), so a copy is checked like an edit.
 """
 import json
 import re
@@ -360,12 +366,12 @@ class Plan:
     def can_save(self) -> bool:
         return bool(self.rows) and not self.errors
 
-def plan_tickets(form, *, museum_id, tickets, exhibitions, passes, today: date, editing_id: Optional[int] = None) -> Plan:
-    """Turn the form into the rows to create/update. Saves nothing."""
-    errors = []
-    pass_by_id = {p.id: p for p in passes}
-    
-    r = _Reader(form, errors)
+def _read_settings(r: "_Reader", errors: list) -> dict:
+    """The settings every row of the modal shares: currency, notes, validity, entry, schedule.
+
+    Used by the modal and, on a stored ticket turned back into a form, by the bulk
+    edit and bulk duplicate, so all three get the same checks.
+    """
     currency = r.text("currency", "EUR").upper()
     if not re.fullmatch(r"[A-Z]{3}", currency):
         errors.append("Currency must be a three-letter code, like EUR.")
@@ -407,6 +413,22 @@ def plan_tickets(form, *, museum_id, tickets, exhibitions, passes, today: date, 
     end_time = r.clock("end_time", "End time")
     if start_time and end_time and start_time >= end_time:
         errors.append("The start time must be before the end time.")
+
+    return {
+        "currency": currency, "notes": r.text("notes") or None,
+        "entry_policy": entry_policy, "validity": validity,
+        "validity_value": validity_value, "validity_unit": validity_unit,
+        "weekday": weekday, "week_of_month": week_of_month, "month": month, "day": day,
+        "holidays": holidays, "start_time": start_time, "end_time": end_time,
+    }
+
+def plan_tickets(form, *, museum_id, tickets, exhibitions, passes, today: date, editing_id: Optional[int] = None) -> Plan:
+    """Turn the form into the rows to create/update. Saves nothing."""
+    errors = []
+    pass_by_id = {p.id: p for p in passes}
+    
+    r = _Reader(form, errors)
+    shared = _read_settings(r, errors)
         
     exhibition_ids = []
     for raw in form.getlist("exhibition_ids"):
@@ -445,14 +467,6 @@ def plan_tickets(form, *, museum_id, tickets, exhibitions, passes, today: date, 
         if len(ticket_rows) != 1:
             return Plan(errors=["Editing changes exactly one ticket."])
             
-    shared = {
-        "currency": currency, "notes": r.text("notes") or None,
-        "entry_policy": entry_policy, "validity": validity,
-        "validity_value": validity_value, "validity_unit": validity_unit,
-        "weekday": weekday, "week_of_month": week_of_month, "month": month, "day": day,
-        "holidays": holidays, "start_time": start_time, "end_time": end_time,
-    }
-    
     plan = Plan(exhibitions=plan_exhibitions)
     seen = set()
     
@@ -505,6 +519,43 @@ def plan_tickets(form, *, museum_id, tickets, exhibitions, passes, today: date, 
 # --- Changing several tickets at once ---------------------------------------
 PRICE_MODES = {"set", "percent", "add"}
 EXHIBITION_MODES = {"add", "remove", "replace"}
+LABEL_MODES = {"set", "replace", "append"}
+
+def _price_rule(mode: str, raw: str, errors: list) -> Optional[Decimal]:
+    """The amount of a price change (a percentage or money), or None after an error."""
+    if mode not in PRICE_MODES:
+        errors.append("Choose how to change the price.")
+        return None
+    if not raw.strip():
+        errors.append("Enter an amount.")
+        return None
+    if mode == "percent":
+        amount = _number(raw, "The percentage", errors)
+        if amount is not None and amount <= -100:
+            errors.append("The percentage must be above -100.")
+            return None
+        return amount
+    return parse_money(raw, "The amount", errors, signed=(mode == "add"))
+
+def _apply_price(old: Decimal, mode: str, amount: Decimal) -> Decimal:
+    if mode == "set":
+        return amount
+    if mode == "percent":
+        return (old * (100 + amount) / 100).quantize(CENT, ROUND_HALF_UP)
+    return (old + amount).quantize(CENT, ROUND_HALF_UP)
+
+def _new_exhibitions(current: list, mode: str, chosen: list) -> list:
+    if mode == "add":
+        return current + [e for e in chosen if e not in current]
+    if mode == "remove":
+        return [e for e in current if e not in chosen]
+    return list(chosen)
+
+def _ticket_name(t) -> str:
+    return f'"{t.label}" ({_season_text(period_of(t)).lower()})'
+
+def _values_period(values: dict) -> tuple:
+    return (values["month_from"], values["day_from"], values["month_to"], values["day_to"])
 
 @dataclass
 class PriceChange:
@@ -521,40 +572,31 @@ def plan_price_change(tickets, mode: str, raw: str) -> tuple[list[PriceChange], 
         return [], ["Choose how to change the price."]
     if not tickets:
         return [], ["Select at least one ticket."]
-    if not raw.strip():
-        return [], ["Enter an amount."]
-    if mode == "percent":
-        amount = _number(raw, "The percentage", errors)
-        if amount is not None and amount <= -100:
-            errors.append("The percentage must be above -100.")
-    else:
-        amount = parse_money(raw, "The amount", errors, signed=(mode == "add"))
+    amount = _price_rule(mode, raw, errors)
     if errors:
         return [], errors
     changes = []
     for t in tickets:
-        if mode == "set":
-            new = amount
-        elif mode == "percent":
-            new = (t.price * (100 + amount) / 100).quantize(CENT, ROUND_HALF_UP)
-        else:
-            new = (t.price + amount).quantize(CENT, ROUND_HALF_UP)
-        name = f'"{t.label}" ({_season_text(period_of(t)).lower()})'
+        new = _apply_price(t.price, mode, amount)
         if new < 0:
-            errors.append(f"{name} would cost less than zero.")
+            errors.append(f"{_ticket_name(t)} would cost less than zero.")
         elif new > MAX_PRICE:
-            errors.append(f"{name} would cost too much.")
+            errors.append(f"{_ticket_name(t)} would cost too much.")
         elif new != t.price:
             changes.append(PriceChange(t, t.label, _season_text(period_of(t)), t.price, new))
     if not errors and not changes:
         errors.append("No price would change.")
     return changes, errors
 
-# Groups of fields the bulk editor can change. A group is applied only when it is ticked;
-# everything else on each ticket (including its price) stays as it is.
-# group -> form field names (what parse_ticket_row reads)
+# Groups of fields the "Change or duplicate" box can change, in the order they
+# appear. A group is applied only when it is ticked; everything else on each
+# ticket stays as it is.
+BULK_GROUPS = ("label", "price", "exhibitions", "period", "audience", "pass",
+               "schedule", "entry", "validity", "currency", "notes")
+
+# group -> form field names (what parse_ticket_row reads). "label", "price" and
+# "exhibitions" are handled apart in _draft_changes.
 BULK_FORM_FIELDS = {
-    "label": ("label",),
     "pass": ("pass_id",),
     "currency": ("currency",),
     "notes": ("notes",),
@@ -565,9 +607,10 @@ BULK_FORM_FIELDS = {
     "period": ("month_from", "day_from", "month_to", "day_to"),
 }
 
-# group -> Ticket columns it writes
+# group -> Ticket columns it writes (exhibitions are a relationship, handled apart)
 BULK_COLUMNS = {
     "label": ("label",),
+    "price": ("price",),
     "pass": ("pass_id",),
     "currency": ("currency",),
     "notes": ("notes",),
@@ -577,14 +620,6 @@ BULK_COLUMNS = {
     "schedule": ("weekday", "week_of_month", "month", "day", "holidays", "start_time", "end_time"),
     "period": ("month_from", "day_from", "month_to", "day_to"),
 }
-
-@dataclass
-class TicketEdit:
-    ticket: object
-    label: str
-    season: str
-    changes: list            # (what, old text, new text)
-    values: dict             # the columns to write
 
 def _ticket_form(t) -> MultiDict:
     """A stored ticket as a submitted form, so it goes through the same checks as a typed one."""
@@ -602,92 +637,106 @@ def _ticket_form(t) -> MultiDict:
             base[key] = value
     return base
 
-def plan_bulk_edit(form, selected, *, tickets, exhibitions, passes, today: date) -> tuple[list[TicketEdit], list[str]]:
-    """Change the ticked field groups on the selected tickets. Saves nothing; all or nothing."""
-    groups = [g for g in BULK_FORM_FIELDS if g in form.getlist("bulk_groups")]
+def _new_label(old: str, mode: str, text: str, find: str) -> str:
+    if mode == "append":
+        return f"{old} {text}"
+    if mode == "replace":
+        return old.replace(find, text)
+    return text
+
+@dataclass
+class _Draft:
+    ticket: object                 # the selected ticket
+    values: dict                   # every Ticket column, with the ticked changes applied
+    exhibitions: Optional[list]    # the new exhibitions, or None when they don't change
+
+def _draft_changes(form, selected, *, exhibitions, passes, copying: bool):
+    """The ticked changes applied to each selected ticket: (groups, drafts, errors).
+
+    Changes nothing on the tickets. All or nothing: any error means no drafts.
+    """
+    groups = [g for g in BULK_GROUPS if g in form.getlist("bulk_groups")]
     if not groups:
-        return [], ["Tick what you want to change."]
-    pass_by_id = {p.id: p for p in passes}
+        if copying:
+            return [], [], ["Tick what the copies should change. They need at least a new label "
+                            "or a new season, so they don't clash with the originals."]
+        return [], [], ["Tick what you want to change."]
+
+    # The settings that are the same for every ticket are checked once.
+    errors: list[str] = []
+    label_mode = form.get("set_label_mode", "set")
+    label_text = (form.get("set_label") or "").strip()
+    label_find = form.get("set_label_find") or ""
+    if "label" in groups:
+        if label_mode not in LABEL_MODES:
+            errors.append("Choose how to change the label.")
+        elif label_mode == "replace" and not label_find:
+            errors.append("Enter the text to replace in the labels.")
+        elif label_mode == "append" and not label_text:
+            errors.append("Enter the text to add to the labels.")
+    price_mode = price_amount = None
+    if "price" in groups:
+        price_mode = form.get("set_price_mode", "")
+        price_amount = _price_rule(price_mode, form.get("set_price_amount", ""), errors)
+    exhibition_mode, chosen = None, []
+    if "exhibitions" in groups:
+        exhibition_mode = form.get("set_exhibition_mode", "")
+        wanted = set(form.getlist("set_exhibition_ids", type=int))
+        chosen = [e for e in sorted(exhibitions, key=exhibition_sort_key) if e.id in wanted]
+        if exhibition_mode not in EXHIBITION_MODES:
+            errors.append("Choose what to do with the exhibitions.")
+        elif not chosen:
+            errors.append("Pick at least one exhibition.")
+        if len(chosen) != len(wanted):
+            errors.append("Choose exhibitions of this museum only.")
+    if errors:
+        return groups, [], errors
+
+    pass_ids = {p.id for p in passes}
     problems: dict[str, list[str]] = {}
-    planned = []                                   # (ticket, all column values)
-    
+    drafts = []
     for t in selected:
         base = _ticket_form(t)
+        if "label" in groups:
+            base["label"] = _new_label(t.label, label_mode, label_text, label_find)
         for group in groups:
-            for name in BULK_FORM_FIELDS[group]:
+            for name in BULK_FORM_FIELDS.get(group, ()):
                 target = f"seasons-0-{name}" if group == "period" else name
                 if name == "is_student":
                     base[target] = "1" if form.get("set_is_student") else ""
                 else:
                     base[target] = form.get(f"set_{name}", "")
-        
-        # Parse shared settings from the base form
-        shared_errors = []
-        r = _Reader(base, shared_errors)
-        currency = r.text("currency", "EUR").upper()
-        entry_policy = _enum(EntryPolicy, r.text("entry_policy", "anytime"), "entry policy", shared_errors)
-        validity = _enum(Validity, r.text("validity", "single_entry"), "validity", shared_errors)
-        validity_value = validity_unit = None
-        if validity is Validity.period:
-            validity_value = r.integer("validity_value", "Validity duration", 1)
-            unit = r.text("validity_unit")
-            validity_unit = DurationUnit(unit) if unit in {u.value for u in DurationUnit} else None
-            
-        kind = r.text("schedule_kind", "always")
-        weekday = week_of_month = month = day = None
-        holidays = False
-        if kind == "weekday":
-            weekday = r.integer("weekday", "Weekday", 0, 6)
-            week_of_month = r.integer("week_of_month", "Week of the month", -1, 5)
-        elif kind == "date":
-            month = r.integer("month", "Month", 1, 12)
-            day = r.integer("day", "Day", 1, 31)
-        elif kind == "holidays":
-            holidays = True
-            
-        start_time = r.clock("start_time", "Start time")
-        end_time = r.clock("end_time", "End time")
-        
-        shared = {
-            "currency": currency, "notes": r.text("notes") or None,
-            "entry_policy": entry_policy, "validity": validity,
-            "validity_value": validity_value, "validity_unit": validity_unit,
-            "weekday": weekday, "week_of_month": week_of_month, "month": month, "day": day,
-            "holidays": holidays, "start_time": start_time, "end_time": end_time,
-        }
-        
-        # Construct the row dict
-        row = {
-            "label": base.get("label", ""),
-            "price": f"{t.price:.2f}", 
-            "pass_id": base.get("pass_id", ""),
-            "min_age": base.get("min_age", ""),
-            "max_age": base.get("max_age", ""),
-            "resident_country": base.get("resident_country", ""),
-            "resident_municipality": base.get("resident_municipality", ""),
-            "is_student": base.get("is_student", ""),
-        }
-        
-        row_values, row_errors = parse_ticket_row(row, shared, pass_ids=set(pass_by_id))
-        errors = shared_errors + row_errors
-        
-        label = f'"{t.label}" ({_season_text(period_of(t)).lower()})'
-        for error in errors:
-            problems.setdefault(error, []).append(label)
-        if errors:
-            continue
-            
-        # Extract period
-        mf = r.integer("seasons-0-month_from", "First month", 1, 12)
-        mt = r.integer("seasons-0-month_to", "Last month", 1, 12)
-        df = r.integer("seasons-0-day_from", "First day", 1, 31)
-        dt = r.integer("seasons-0-day_to", "Last day", 1, 31)
-        
-        planned.append((t, {
-            **row_values, "month_from": mf, "day_from": df, "month_to": mt, "day_to": dt,
-        }))
 
-    errors = []
+        ticket_errors: list[str] = []
+        price = t.price
+        if price_mode:
+            price = _apply_price(t.price, price_mode, price_amount)
+            if price < 0:
+                ticket_errors.append("The price would be below zero.")
+            elif price > MAX_PRICE:
+                ticket_errors.append("The price would be too high.")
+
+        shared = _read_settings(_Reader(base, ticket_errors), ticket_errors)
+        periods = _read_periods(base, ticket_errors)
+        row = {name: base.get(name, "") for name in (
+            "label", "pass_id", "min_age", "max_age", "resident_country",
+            "resident_municipality", "is_student")}
+        row["price"] = f"{price:.2f}"
+        if not ticket_errors:
+            row_values, row_errors = parse_ticket_row(row, shared, pass_ids=pass_ids)
+            ticket_errors += row_errors
+
+        for error in ticket_errors:
+            problems.setdefault(error, []).append(_ticket_name(t))
+        if ticket_errors:
+            continue
+
+        mf, df, mt, dt = periods[0]
+        new_exhibitions = (_new_exhibitions(list(t.exhibitions), exhibition_mode, chosen)
+                           if exhibition_mode else None)
+        drafts.append(_Draft(t, {**row_values, "month_from": mf, "day_from": df,
+                                 "month_to": mt, "day_to": dt}, new_exhibitions))
+
     for message, names in problems.items():
         if len(names) == len(selected):
             errors.append(message)
@@ -695,55 +744,128 @@ def plan_bulk_edit(form, selected, *, tickets, exhibitions, passes, today: date)
             more = "…" if len(names) > 3 else ""
             errors.append(f"{message} ({', '.join(names[:3])}{more})")
     if errors:
+        return groups, [], errors
+    return groups, drafts, []
+
+@dataclass
+class TicketEdit:
+    ticket: object
+    label: str
+    season: str
+    changes: list                        # (what, old text, new text)
+    values: dict                         # the columns to write
+    exhibitions: Optional[list] = None   # the new exhibitions, or None when unchanged
+
+def plan_bulk_edit(form, selected, *, tickets, exhibitions, passes, today: date) -> tuple[list[TicketEdit], list[str]]:
+    """Change the ticked field groups on the selected tickets. Saves nothing; all or nothing."""
+    groups, drafts, errors = _draft_changes(form, selected, exhibitions=exhibitions,
+                                            passes=passes, copying=False)
+    if errors:
         return [], errors
+    pass_by_id = {p.id: p for p in passes}
 
     selected_ids = {t.id for t in selected}
     taken = {(t.label, period_of(t)) for t in tickets if t.id not in selected_ids}
-    for t, values in planned:
-        period = (values["month_from"], values["day_from"], values["month_to"], values["day_to"])
-        if (values["label"], period) in taken:
-            message = f'"{values["label"]}" would already exist for {_season_text(period).lower()}.'
+    for d in drafts:
+        period = _values_period(d.values)
+        if (d.values["label"], period) in taken:
+            message = f'"{d.values["label"]}" would already exist for {_season_text(period).lower()}.'
             if message not in errors:
                 errors.append(message)
-        taken.add((values["label"], period))
+        taken.add((d.values["label"], period))
     if errors:
         return [], errors
 
+    columns = [c for g in groups for c in BULK_COLUMNS.get(g, ())]
     edits = []
-    for t, values in planned:
-        columns = [c for g in groups for c in BULK_COLUMNS[g]]
-        new = {c: values[c] for c in columns}
-        if all(getattr(t, c) == new[c] for c in columns):
+    for d in drafts:
+        t = d.ticket
+        new = {c: d.values[c] for c in columns}
+        same_exhibitions = (d.exhibitions is None
+                            or {e.id for e in d.exhibitions} == {e.id for e in t.exhibitions})
+        if all(getattr(t, c) == new[c] for c in columns) and same_exhibitions:
             continue
-        shown = SimpleNamespace(**values, museum_pass=pass_by_id.get(values["pass_id"]))
+        shown = SimpleNamespace(**d.values, museum_pass=pass_by_id.get(d.values["pass_id"]))
         before = row_view(t, t.exhibitions, exhibitions, today)
-        after = row_view(shown, t.exhibitions, exhibitions, today)
+        after = row_view(shown, t.exhibitions if same_exhibitions else d.exhibitions, exhibitions, today)
         changes = []
         old_season = _season_text(period_of(t))
-        new_season = _season_text((values["month_from"], values["day_from"], values["month_to"], values["day_to"]))
+        new_season = _season_text(_values_period(d.values))
         if old_season != new_season:
             changes.append(("Season", old_season, new_season))
         for what, attr in (("Ticket", "label"), ("Price", "price"), ("Who", "audience"),
-                           ("When", "when"), ("Terms", "terms"), ("Notes", "notes")):
+                           ("When", "when"), ("Terms", "terms"), ("Exhibitions", "exhibitions"),
+                           ("Notes", "notes")):
             old, now = getattr(before, attr), getattr(after, attr)
             if old != now:
                 changes.append((what, old or "—", now or "—"))
-        edits.append(TicketEdit(t, t.label, old_season, changes, new))
+        edits.append(TicketEdit(t, t.label, old_season, changes, new,
+                                None if same_exhibitions else d.exhibitions))
     if not edits:
         return [], ["Nothing would change."]
     return edits, []
+
+@dataclass
+class TicketCopy:
+    source: object           # the selected ticket it was copied from
+    values: dict             # every column of the new ticket
+    exhibitions: list        # the exhibitions the new ticket gives access to
+    view: RowView
+
+    @property
+    def season(self) -> str:
+        return _season_text(_values_period(self.values))
+
+def plan_bulk_copy(form, selected, *, tickets, exhibitions, passes, today: date) -> tuple[list[TicketCopy], list[str], list[str]]:
+    """A changed copy of each selected ticket: (copies, errors, warnings).
+
+    The originals stay as they are. A label can be used once per season, so each
+    copy needs a new label, a new season, or both. Saves nothing; all or nothing.
+    """
+    _, drafts, errors = _draft_changes(form, selected, exhibitions=exhibitions,
+                                       passes=passes, copying=True)
+    if errors:
+        return [], errors, []
+    pass_by_id = {p.id: p for p in passes}
+
+    existing = {(t.label, period_of(t)) for t in tickets}
+    batch = set()
+    copies = []
+    for d in drafts:
+        period = _values_period(d.values)
+        key = (d.values["label"], period)
+        season = _season_text(period).lower()
+        if key in existing:
+            message = (f'"{d.values["label"]}" already exists for {season}. '
+                       "Change the label or the season of the copies.")
+        elif key in batch:
+            message = (f'Two copies would be called "{d.values["label"]}" for {season}. '
+                       "Replace part of the labels or add text to them instead of setting one label.")
+        else:
+            batch.add(key)
+            linked = d.exhibitions if d.exhibitions is not None else list(d.ticket.exhibitions)
+            shown = SimpleNamespace(**d.values, museum_pass=pass_by_id.get(d.values["pass_id"]))
+            copies.append(TicketCopy(d.ticket, d.values, linked,
+                                     row_view(shown, linked, exhibitions, today)))
+            continue
+        if message not in errors:
+            errors.append(message)
+    if errors:
+        return [], errors, []
+
+    warnings = []
+    unlisted = sum(c.view.unlisted for c in copies)
+    if unlisted:
+        warnings.append(f"{unlisted} cop{'y' if unlisted == 1 else 'ies'} won't be shown on the "
+                        "museum page: no current exhibition is linked.")
+    return copies, [], warnings
 
 def change_exhibitions(tickets, mode: str, exhibitions: list) -> int:
     """Add, remove or replace linked exhibitions. Returns how many tickets changed."""
     changed = 0
     for t in tickets:
         current = list(t.exhibitions)
-        if mode == "add":
-            new = current + [e for e in exhibitions if e not in current]
-        elif mode == "remove":
-            new = [e for e in current if e not in exhibitions]
-        else:
-            new = list(exhibitions)
+        new = _new_exhibitions(current, mode, exhibitions)
         if {e.id for e in new} != {e.id for e in current}:
             t.exhibitions = new
             changed += 1

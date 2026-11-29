@@ -87,3 +87,27 @@
     <p class="text-muted small mb-0">{{ price_changes | length }} price{{ 's' if price_changes | length != 1 }} would change. Press Apply to confirm.</p>
   {% endif %}
 {% endif %}
+
+{% if ticket_copies %}
+  <table class="table table-sm mb-2">
+    <thead>
+      <tr><th>Copy of</th><th>New ticket</th><th>Price</th><th>Season</th><th>Who</th><th>When</th><th>Exhibitions</th></tr>
+    </thead>
+    <tbody>
+      {% for c in ticket_copies %}
+        <tr>
+          <td class="text-muted">{{ c.source.label }}</td>
+          <td>{{ c.view.label }}</td>
+          <td class="text-nowrap">{{ c.view.price }}</td>
+          <td class="text-nowrap">{{ c.season }}</td>
+          <td>{{ c.view.audience }}</td>
+          <td>{{ c.view.when or '—' }}</td>
+          <td>{{ c.view.exhibitions or '—' }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if not errors %}
+    <p class="text-muted small mb-0">{{ ticket_copies | length }} new ticket{{ 's' if ticket_copies | length != 1 }} would be created; the selected tickets stay as they are. Press Duplicate to confirm.</p>
+  {% endif %}
+{% endif %}
