@@ -27,6 +27,8 @@ from ..extensions import db
 
 from .hours_admin import MuseumHoursMixin
 from .tickets_admin import MuseumTicketsMixin
+from .exhibitions_admin import MuseumExhibitionsMixin
+from .exhibitions_edit import DEFAULT_PERMANENT_NAME
 
 WEEKDAY_NAMES = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday",
                  4: "Friday", 5: "Saturday", 6: "Sunday"}
@@ -90,7 +92,7 @@ def _coerce_lockers(value):
     return value in (True, "1", "True")
 
 
-class MuseumView(MuseumTicketsMixin, MuseumHoursMixin, BaseView):
+class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, BaseView):
     edit_template = "admin/museum/edit.html"
     column_list = ("name", "city", "country", "image_url", "website")
     column_searchable_list = ("name", "city")
@@ -119,6 +121,16 @@ class MuseumView(MuseumTicketsMixin, MuseumHoursMixin, BaseView):
             "fa fa-eye", "museums.museum", id_arg="museum_id", title="View on site"
         ),
     ]
+
+    def on_model_change(self, form, model, is_created):
+        # Every museum starts with a permanent exhibition, so tickets can be
+        # linked right away. Same transaction as the museum: both or neither.
+        if is_created and not model.exhibitions:
+            model.exhibitions.append(
+                models.Exhibition(name=DEFAULT_PERMANENT_NAME, is_permanent=True)
+            )
+        super().on_model_change(form, model, is_created)
+
 
 class ExhibitionForm(FlaskForm):
     """Same rules as the CheckConstraints in models.py, so the admin gets a
@@ -181,6 +193,14 @@ class ExhibitionView(BaseView):
                               id_arg="exhibition_id", title="View on site"),
     ]
     can_export = True
+
+    def create_form(self, obj=None):
+        # The "Full form" link on the museum edit page passes ?museum=<id>.
+        form = super().create_form(obj)
+        museum_id = request.args.get("museum", type=int)
+        if request.method == "GET" and museum_id and form.museum.data is None:
+            form.museum.data = db.session.get(models.Museum, museum_id)
+        return form
 
     def on_model_change(self, form, model, is_created):
         source = form.copy_tickets_from.data

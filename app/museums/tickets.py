@@ -10,7 +10,8 @@ What the page shows
 
     Columns = what the ticket gives access to (derived from the set of
               exhibitions linked in ticket_exhibition).
-    Rows    = who the ticket is for (derived from the audience columns: pass,
+    Rows    = ordered by price, most expensive first (day tickets before
+              period tickets), and they are who the ticket is for (derived from the audience columns: pass,
               residency, student, age) and how long it is valid for (a day
               ticket and a year ticket are different rows) ...
               ... followed by a "Special access" group: tickets that depend on
@@ -307,6 +308,7 @@ def _audience_key(t) -> tuple:
 def _audience_sort_key(t) -> tuple:
     # Day tickets first, then period tickets; inside each group:
     # full price, age groups, students, residents, passes.
+    # (_schedule orders rows by price first and uses this only for ties.)
     vkey = _validity_key(t)
     if t.pass_id:
         rank = 4
@@ -457,13 +459,23 @@ def _schedule(period: tuple, items: list, rules: list, current: list, position: 
     for t, _, _ in items:
         audiences.setdefault(_audience_key(t), t)
 
+    def row_price(key) -> float:
+        # A row's highest price over every column it is sold in.
+        return max(t.price for ids in sets for t, _ in cells.get((key, ids), []))
+
+    def row_order(kv) -> tuple:
+        # Day tickets before period tickets; inside each group the most
+        # expensive row first. Equal prices keep the audience order.
+        key, sample = kv
+        return (_audience_sort_key(sample)[0], -row_price(key), _audience_sort_key(sample))
+
     rows = []
-    for key, sample in sorted(audiences.items(), key=lambda kv: _audience_sort_key(kv[1])):
+    for key, sample in sorted(audiences.items(), key=row_order):
         row_cells = []
         for ids in sets:
             entries = cells.get((key, ids))
             row_cells.append(
-                [_entry(t) for t, _ in sorted(entries, key=lambda e: e[0].price)]
+                [_entry(t) for t, _ in sorted(entries, key=lambda e: e[0].price, reverse=True)]
                 if entries else None
             )
         rows.append(TicketRow(
@@ -475,7 +487,8 @@ def _schedule(period: tuple, items: list, rules: list, current: list, position: 
         ))
 
     rule_rows = []
-    for t, ids in rules:
+    # Special access: most expensive first too (free days usually end up last).
+    for t, ids in sorted(rules, key=lambda r: -r[0].price):
         who = audience_text(t)
         rule_rows.append(RuleRow(
             label=t.label,
