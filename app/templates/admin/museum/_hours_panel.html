@@ -20,6 +20,22 @@
 </div>
 {% endmacro %}
 
+{% macro movable_row(i, key) %}
+<div class="form-row align-items-center mb-2 movable-row">
+    <div class="col-auto">
+        <select class="form-control" name="rules-{{ i }}-movable">
+            <option value="">Movable holiday</option>
+            {% for k, name in hours_movable_holidays.items() %}
+                <option value="{{ k }}" {% if key == k %}selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-auto">
+        <button type="button" class="btn btn-sm btn-outline-danger" title="Remove this holiday" onclick="this.closest('.movable-row').remove()">&times;</button>
+    </div>
+</div>
+{% endmacro %}
+
 {% macro rule_block(i, r) %}
 <div class="card mb-3">
     <div class="card-body">
@@ -32,7 +48,7 @@
             <label>Type</label>
             <select class="form-control" name="rules-{{ i }}-kind" onchange="syncKind(this)">
                 <option value="weekly" {% if r.kind == 'weekly' %}selected{% endif %}>Weekdays</option>
-                <option value="date" {% if r.kind == 'date' %}selected{% endif %}>Annual date (e.g. 25 December)</option>
+                <option value="date" {% if r.kind == 'date' %}selected{% endif %}>Annual date (e.g. 25 December, Easter Sunday)</option>
                 <option value="holidays" {% if r.kind == 'holidays' %}selected{% endif %}>Public holidays</option>
             </select>
         </div>
@@ -91,7 +107,19 @@
             <div class="date-rows">
                 {% for d in (r.dates or [('', '')]) %}{{ date_row(i, d[0], d[1]) }}{% endfor %}
             </div>
+            {# Movable holidays (date changes every year): only the holiday is stored #}
+            <div class="movable-rows">
+                {% for key in r.movable %}{{ movable_row(i, key) }}{% endfor %}
+            </div>
+            <template class="movable-row-template">{{ movable_row(i, '') }}</template>
             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addDate(this)">+ Add date</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addMovable(this)">+ Add movable holiday</button>
+            <span class="ml-2">
+                {% for label, m, d in hours_date_shortcuts %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addDateShortcut(this, {{ m }}, {{ d }})">{{ label }}</button>
+                {% endfor %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addMovable(this, 'easter_sunday')">Easter Sunday</button>
+            </span>
         </div>
 
         {# --- HOURS AND CLOSED (all types) --- #}
@@ -349,6 +377,36 @@ function addDate(btn) {
     const clone = container.querySelector('.date-row').cloneNode(true);
     clone.querySelectorAll('select, input').forEach(el => el.value = '');
     container.appendChild(clone);
+}
+
+// Shortcut buttons (1 Jan, 25 Dec...): fill the first empty date row, or add a row.
+function addDateShortcut(btn, month, day) {
+    const container = btn.closest('.rule-date').querySelector('.date-rows');
+    const rows = [...container.querySelectorAll('.date-row')];
+    const values = r => [r.querySelector('select').value, r.querySelector('input').value];
+    if (rows.some(r => values(r)[0] == month && values(r)[1] == day)) return;   // already there
+    let row = rows.find(r => !values(r)[0] && !values(r)[1]);
+    if (!row) {
+        row = rows[0].cloneNode(true);
+        container.appendChild(row);
+    }
+    row.querySelector('select').value = month;
+    row.querySelector('input').value = day;
+}
+
+// "+ Add movable holiday" adds an empty dropdown; the Easter Sunday button passes its key.
+function addMovable(btn, key) {
+    const section = btn.closest('.rule-date');
+    const container = section.querySelector('.movable-rows');
+    const selects = [...container.querySelectorAll('select')];
+    if (key && selects.some(s => s.value === key)) return;   // already there
+    let select = key ? selects.find(s => !s.value) : null;  // reuse an empty dropdown
+    if (!select) {
+        const row = section.querySelector('.movable-row-template').content.firstElementChild.cloneNode(true);
+        container.appendChild(row);
+        select = row.querySelector('select');
+    }
+    if (key) select.value = key;
 }
 
 function removeDate(btn) {

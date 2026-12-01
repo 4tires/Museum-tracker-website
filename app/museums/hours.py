@@ -10,7 +10,7 @@ three different things, so this module sorts the rows into three groups:
                  (one button on the page). A plain "closed every Monday" row
                  also lives here and shows as "Closed".
     closures  -> is_closed = True plus any other qualifier. e.g. 25 Dec, public
-                 holidays, "closed 1 Feb – 15 Feb every year".
+                 holidays, Easter Sunday, "closed 1 Feb – 15 Feb every year".
     special   -> everything else: open-hours overrides such as "first Thursday
                  of the month, open until 22:00", or a weekly row flagged
                  is_special ("Late Thursday").
@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import time
 from typing import Iterable, Optional
 from .exhibitions import exhibition_sort_key, is_archived, set_title
+from .holidays import holiday_name, holiday_order
 from .periods import FULL_MONTHS, MONTHS, period_of, period_sort_key, period_text
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -105,6 +106,10 @@ def _fmt_hours(h) -> tuple[str, str]:
 
 def _recurrence(h, full_month: bool = False) -> Optional[str]:
     """Which recurring pattern a row follows (without its period), or None."""
+    # getattr: guided visits share this helper but have no movable holidays.
+    movable = getattr(h, "movable_holiday", None)
+    if movable:
+        return holiday_name(movable)              # "Easter Sunday"
     if h.holidays:
         return "Public holidays"
     if h.month and h.day:
@@ -138,6 +143,7 @@ def _is_weekly_schedule(h) -> bool:
         and h.month is None
         and h.day is None
         and not h.holidays
+        and not getattr(h, "movable_holiday", None)
     )
 
 
@@ -156,12 +162,16 @@ def _special_sort_key(h):
 
 
 def _closure_sort_key(h):
-    # Calendar order: annual date or period start; holidays and the rest last.
+    # Calendar order: annual date or period start; then movable holidays (their
+    # dates change every year, so in the order of MOVABLE_HOLIDAYS); public holidays and the rest last.
     if h.month and h.day:
-        return (h.month, h.day)
+        return (0, h.month, h.day)
     if h.month_from:
-        return (h.month_from, h.day_from or 0)
-    return (13, 0)
+        return (0, h.month_from, h.day_from or 0)
+    movable = getattr(h, "movable_holiday", None)
+    if movable:
+        return (1, holiday_order(movable), 0)
+    return (2, 0, 0)
 
 
 # --- Entry point -----------------------------------------------------------

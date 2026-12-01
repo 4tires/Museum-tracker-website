@@ -30,6 +30,7 @@ from typing import Optional
 
 from ..models import OpeningHours
 from ..museums.exhibitions import exhibition_sort_key, is_archived
+from ..museums.holidays import MOVABLE_HOLIDAYS, holiday_order
 from ..museums.hours import WEEKDAYS, _fmt_hours, rule_text
 from ..museums.periods import period_of, period_sort_key, period_text
 
@@ -38,6 +39,15 @@ from ..museums.periods import period_of, period_sort_key, period_text
 
 ORDINALS = {1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth", -1: "Last"}
 MONTHS_FULL = list(month_name)[1:]
+
+# Shortcut buttons under "Which dates?": (label, month, day). Easter Sunday has
+# its own button too (it is a movable holiday, not a month and day).
+DATE_SHORTCUTS = [
+    ("1 Jan", 1, 1),
+    ("1 May", 5, 1),
+    ("13 Jun", 6, 13),
+    ("25 Dec", 12, 25),
+]
 
 
 def hours_context(museum, rules=None, today: Optional[date] = None) -> dict:
@@ -53,6 +63,8 @@ def hours_context(museum, rules=None, today: Optional[date] = None) -> dict:
         hours_months=MONTHS_FULL,
         hours_ordinals=ORDINALS,
         hours_exhibitions=[SimpleNamespace(id=e.id, name=e.name) for e in current],
+        hours_date_shortcuts=DATE_SHORTCUTS,
+        hours_movable_holidays=MOVABLE_HOLIDAYS,
     )
 
 
@@ -65,6 +77,7 @@ class RuleInput:
     days: list[str] = field(default_factory=list)   # weekday numbers, "0" = Monday
     week_of_month: str = ""               # "", "1".."5", "-1" (last)
     dates: list[tuple[str, str]] = field(default_factory=list)  # kind == "date": (month, day) pairs
+    movable: list[str] = field(default_factory=list)   # kind == "date": movable holiday keys ("easter_sunday")
     closed: bool = False
     start_time: str = ""
     end_time: str = ""
@@ -106,6 +119,7 @@ def parse_rules(form) -> list[RuleInput]:
             days=form.getlist(f"rules-{i}-days"),
             week_of_month=get("week_of_month"),
             dates=dates,
+            movable=[k.strip() for k in form.getlist(f"rules-{i}-movable") if k.strip()],
             closed=bool(form.get(f"rules-{i}-closed")),
             start_time=get("start_time"), end_time=get("end_time"), last_entry=get("last_entry"),
             month_from=get("month_from"), day_from=get("day_from"),
@@ -197,8 +211,8 @@ def _expand_rule(rule: RuleInput, errors: list):
             errors.append("Pick at least one weekday")
         targets = [{"weekday": d, "week_of_month": week} for d in sorted(days)]
     elif rule.kind == "date":
-        if not rule.dates:
-            errors.append("Add at least one date")
+        if not rule.dates and not rule.movable:
+            errors.append("Add at least one date or movable holiday")
         found = []
         for n, (month_text, day_text) in enumerate(rule.dates, start=1):
             where = f"Date {n}: " if len(rule.dates) > 1 else ""
@@ -211,13 +225,19 @@ def _expand_rule(rule: RuleInput, errors: list):
             else:
                 found.append((month, day))
         targets = [{"month": m, "day": d} for m, d in dict.fromkeys(found)]  # same date twice = once
+        # Movable holidays (Easter Sunday...) share the rule's hours; one row each.
+        for key in dict.fromkeys(rule.movable):
+            if key in MOVABLE_HOLIDAYS:
+                targets.append({"movable_holiday": key})
+            else:
+                errors.append(f"Unknown movable holiday '{key}'")
     elif rule.kind == "holidays":
         targets = [{"holidays": True}]
     else:
         errors.append("Unknown rule type")
 
     base = dict(
-        weekday=None, week_of_month=None, month=None, day=None, holidays=False,
+        weekday=None, week_of_month=None, month=None, day=None, holidays=False, movable_holiday=None,
         month_from=month_from, day_from=day_from, month_to=month_to, day_to=day_to,
         is_closed=rule.closed,
         start_time=None if rule.closed else start,
@@ -234,7 +254,7 @@ def _expand_rule(rule: RuleInput, errors: list):
 
 @dataclass
 class RowText:
-    when: str          # "Every Tuesday", "25 Dec", "Public holidays"
+    when: str          # "Every Tuesday", "25 Dec", "Easter Sunday", "Public holidays"
     period: str        # "1 Apr – 31 Aug" or ""
     hours: str         # "10:00–18:00" or "Closed"
     last_entry: str
@@ -268,8 +288,10 @@ def _edit_sort_key(h):
     return (
         1 if h.exhibitions else 0,                 # whole-museum rows first, then each space
         spaces_text(h),
-        1 if (h.month or h.holidays) else 0,       # weekly rows first, dates/holidays after
+        1 if (h.month or h.holidays or h.movable_holiday) else 0,   # weekly rows first, dates/holidays after
         period_sort_key(period_of(h)),
+        1 if h.movable_holiday else 0,             # fixed dates first, then movable holidays
+        holiday_order(h.movable_holiday) if h.movable_holiday else 0,
         h.month or 0, h.day or 0,
         h.weekday if h.weekday is not None else 9,
         h.week_of_month or 0,
@@ -290,14 +312,14 @@ def _space_ids(h) -> frozenset:
 def _identity(h) -> tuple:
     """Two rows with the same identity say the same thing (label and notes don't count).
     The church's Tuesday hours are not a duplicate of the museum's Tuesday hours."""
-    return (h.weekday, h.week_of_month, h.month, h.day, bool(h.holidays), *period_of(h),
+    return (h.weekday, h.week_of_month, h.month, h.day, bool(h.holidays), h.movable_holiday, *period_of(h),
             bool(h.is_closed), h.start_time, h.end_time, _space_ids(h))
 
 
 def _slot(h):
     """(weekday, period, spaces) for a plain weekly row, else None. Used to warn about a second slot."""
     plain = (h.weekday is not None and h.week_of_month is None and h.month is None
-             and not h.holidays and not h.is_special)
+             and not h.holidays and not h.movable_holiday and not h.is_special)
     return (h.weekday, period_of(h), _space_ids(h)) if plain else None
 
 

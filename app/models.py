@@ -578,6 +578,9 @@ class OpeningHours(ScheduleConditionsMixin, db.Model):
     is_special: Mapped[bool] = mapped_column(default=False)   # overrides regular hours
     label: Mapped[Optional[str]] = mapped_column(String(100)) # "Thursday Late"
     notes: Mapped[Optional[str]] = mapped_column(Text)
+    # A holiday whose date moves (Easter Sunday...): a key of MOVABLE_HOLIDAYS in
+    # app/museums/holidays.py. Only the key is stored, never a date.
+    movable_holiday: Mapped[Optional[str]] = mapped_column(String(30))
 
     __table_args__ = (
         CheckConstraint(
@@ -604,6 +607,11 @@ class OpeningHours(ScheduleConditionsMixin, db.Model):
         CheckConstraint(
             "NOT holidays OR (weekday IS NULL AND month IS NULL AND day IS NULL)",
             name="ck_hours_holidays_alone",
+        ),
+        CheckConstraint(
+            "movable_holiday IS NULL OR (weekday IS NULL AND month IS NULL AND day IS NULL "
+            "AND NOT holidays AND month_from IS NULL)",
+            name="ck_hours_movable_holiday_alone",
         ),
     )
 
