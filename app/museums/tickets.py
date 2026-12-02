@@ -93,7 +93,7 @@ class TicketRow:
     cells: list[Optional[list[Entry]]]    # one per column; None = not sold
     notes: str = ""                       # the pass's notes, for pass rows
     badge: str = ""                       # "🗓️ 1 year", "⏱️ Timed", or both
-    pass_url: str = ""                    # the pass's website, for pass rows (links the row header)
+    pass_id: Optional[int] = None         # the pass, for pass rows (links the row header to the pass page)
 
 
 @dataclass
@@ -483,7 +483,7 @@ def _schedule(period: tuple, items: list, rules: list, current: list, position: 
             cells=row_cells,
             notes=(sample.museum_pass.notes or "") if sample.museum_pass else "",
             badge=_validity_badge(sample, baseline),
-            pass_url=(sample.museum_pass.website or "") if sample.museum_pass else "",
+            pass_id=sample.pass_id if sample.museum_pass else None,
         ))
 
     rule_rows = []

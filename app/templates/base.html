@@ -10,6 +10,7 @@
     <header>
     <a href="{{ url_for('museums.index') }}">Home</a>
     <a href="{{ url_for('museums.museums') }}">Museums</a>
+    <a href="{{ url_for('museums.passes') }}">Passes</a>
     {% if current_user.is_authenticated %}
       {% if current_user.has_role('admin') %}
         <a href="{{ url_for('admin.index') }}">Admin</a>

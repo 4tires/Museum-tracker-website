@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% from "macros.html" import note %}
+
+{% block title %}Museum Tracker · {{ museum_pass.name }}{% endblock %}
+
+{% block content %}
+  <article class="museum-pass">
+    <header>
+      <h1>{{ museum_pass.name }}{{ note(museum_pass.notes) }}</h1>
+      <dl class="museum-details">
+        {% if museum_pass.website %}
+          <dt>Website</dt>
+          <dd><a href="{{ museum_pass.website }}" target="_blank" rel="noopener noreferrer">{{ museum_pass.website }}</a></dd>
+        {% endif %}
+        <dt>Public transport</dt>
+        <dd>{{ "Included" if museum_pass.includes_transport else "Not included" }}</dd>
+      </dl>
+    </header>
+
+    <section class="pass-prices">
+      <h2>Price</h2>
+      {% if prices.is_empty %}
+        <p class="muted">No prices listed yet.</p>
+      {% else %}
+        <div class="table-scroll">
+          <table class="ticket-table">
+            <thead>
+              <tr>
+                <th scope="col">Ticket</th>
+                {% for c in prices.columns %}<th scope="col">{{ c }}</th>{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in prices.rows %}
+                <tr>
+                  <th scope="row">
+                    {{ row.audience }}
+                    {% if row.conditions %}<br><span class="muted">{{ row.conditions }}</span>{% endif %}
+                  </th>
+                  {% for cell in row.cells %}
+                    {% if cell is none %}
+                      <td class="muted">—</td>
+                    {% else %}
+                      <td>{{ cell.price }}{{ note(cell.notes) }}</td>
+                    {% endif %}
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="pass-museums">
+      <h2>Museums</h2>
+      {% if not pass_museums %}
+        <p class="muted">No museums listed for this pass yet.</p>
+      {% else %}
+        <p class="muted">What you pay at each museum, compared with its full-price ticket.</p>
+      {% endif %}
+
+      {% for pm in pass_museums %}
+        {% set mi = loop.index0 %}
+        <div class="pass-museum">
+          <h3>
+            <a href="{{ url_for('museums.museum', museum_id=pm.museum.id) }}">{{ pm.museum.name }}</a>
+            <span class="muted">· {{ pm.museum.city }}</span>
+          </h3>
+
+          {% set multi = pm.schedules | length > 1 %}
+          {% if multi %}
+            <div class="period-tabs" role="tablist" aria-label="Prices period">
+              {% for s in pm.schedules %}
+                <button type="button" role="tab" class="period-tab"
+                        aria-selected="{{ 'true' if loop.first else 'false' }}"
+                        aria-controls="pass-{{ mi }}-period-{{ loop.index0 }}"
+                        data-target="pass-{{ mi }}-period-{{ loop.index0 }}">{{ s.title }}</button>
+              {% endfor %}
+            </div>
+          {% elif not pm.schedules[0].is_year_round %}
+            <h4>{{ pm.schedules[0].title }}</h4>
+          {% endif %}
+
+          {% for s in pm.schedules %}
+            <div class="period-panel" id="pass-{{ mi }}-period-{{ loop.index0 }}" role="tabpanel"{% if multi and not loop.first %} hidden{% endif %}>
+              <div class="table-scroll">
+                <table class="ticket-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Ticket</th>
+                      {% for c in s.columns %}
+                        <th scope="col">
+                          {{ c.title }}
+                          {% if c.badge %}<br><span class="muted">{{ c.badge }}</span>{% endif %}
+                        </th>
+                      {% endfor %}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for row in s.rows %}
+                      <tr>
+                        <th scope="row">
+                          {{ row.audience }}
+                          {% if row.badge %}<br><span class="muted">{{ row.badge }}</span>{% endif %}
+                        </th>
+                        {% for cell in row.cells %}
+                          {% if cell is none %}
+                            <td class="muted">—</td>
+                          {% else %}
+                            <td>
+                              {% for entry in cell %}
+                                {{ entry.price }}{{ note(entry.notes) }}{% if cell | length > 1 %} <span class="muted">({{ entry.label }})</span>{% endif %}
+                                {% if entry.badge %}<br><span class="muted">{{ entry.badge }}</span>{% endif %}
+                                {% if not loop.last %}<br>{% endif %}
+                              {% endfor %}
+                            </td>
+                          {% endif %}
+                        {% endfor %}
+                      </tr>
+                    {% endfor %}
+
+                    {% if s.rule_rows %}
+                      <tr class="rule-heading">
+                        <th scope="colgroup" colspan="{{ s.columns | length + 1 }}">Special access with the pass</th>
+                      </tr>
+                      {% for r in s.rule_rows %}
+                        <tr>
+                          <th scope="row">
+                            {{ r.label }}<br>
+                            <span class="muted">{{ r.when }}</span>
+                            {% if r.badge %}<br><span class="muted">{{ r.badge }}</span>{% endif %}
+                          </th>
+                          {% for cell in r.cells %}
+                            {% if cell is none %}
+                              <td class="muted">—</td>
+                            {% else %}
+                              <td>{% for entry in cell %}{{ entry.price }}{{ note(entry.notes) }}{% if entry.badge %}<br><span class="muted">{{ entry.badge }}</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+                            {% endif %}
+                          {% endfor %}
+                        </tr>
+                      {% endfor %}
+                    {% endif %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </section>
+  </article>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "macros.html" import note %}
+
+{% block title %}Museum Tracker · Passes{% endblock %}
+
+{% block content %}
+  <h1>Passes</h1>
+
+  {% if not passes %}
+    <p class="muted">No passes listed yet.</p>
+  {% else %}
+    <div class="table-scroll">
+      <table class="ticket-table">
+        <thead>
+          <tr>
+            <th scope="col">Pass</th>
+            <th scope="col">Price</th>
+            <th scope="col">Transport</th>
+            <th scope="col">Museums</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in passes %}
+            <tr>
+              <th scope="row">
+                <a href="{{ url_for('museums.museum_pass', pass_id=row.pass.id) }}">{{ row.pass.name }}</a>{{ note(row.pass.notes) }}
+              </th>
+              <td>{% if row.prices %}{{ row.prices }}{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td>{% if row.pass.includes_transport %}Included{% else %}<span class="muted">No</span>{% endif %}</td>
+              <td>{% if row.museums %}{{ row.museums }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

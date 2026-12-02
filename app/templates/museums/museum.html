@@ -167,8 +167,8 @@
                   {% for row in s.rows %}
                     <tr>
                       <th scope="row">
-                        {% if row.pass_url %}
-                          <a href="{{ row.pass_url }}" target="_blank" rel="noopener noreferrer">{{ row.audience }}</a>
+                        {% if row.pass_id %}
+                          <a href="{{ url_for('museums.museum_pass', pass_id=row.pass_id) }}">{{ row.audience }}</a>
                         {% else %}
                           {{ row.audience }}
                         {% endif %}
