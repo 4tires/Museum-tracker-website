@@ -1,13 +1,16 @@
 from datetime import date
 
-from flask import Blueprint, render_template
+from flask import Blueprint, render_template, request
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models import Museum, MuseumPass, Ticket, Exhibition, Audioguide, GuidedVisit, OpeningHours
 from .exhibitions import split_exhibitions, is_archived
 from .hours import build_museum_hours, build_opening_hours
-from .passes import build_pass_museums, build_pass_prices, price_range_text
+from .passes import (
+    MAX_COMPARE, MuseumRef, SORTS, build_pass_comparison, build_pass_list,
+    build_pass_museums, build_pass_prices,
+)
 from .tickets import build_tickets
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
@@ -29,19 +32,65 @@ def museums():
 
 @bp.route("/passes")
 def passes():
-    stmt = db.select(MuseumPass).order_by(MuseumPass.name).options(selectinload(MuseumPass.prices))
-    pass_list = db.session.execute(stmt).scalars().all()
-    # How many museums have a ticket linked to each pass.
-    museum_counts = dict(db.session.execute(
-        db.select(Ticket.pass_id, db.func.count(db.distinct(Ticket.museum_id)))
-        .where(Ticket.pass_id.is_not(None))
-        .group_by(Ticket.pass_id)
-    ).all())
-    rows = [
-        {"pass": p, "prices": price_range_text(p.prices), "museums": museum_counts.get(p.id, 0)}
-        for p in pass_list
-    ]
-    return render_template("museums/museum_pass_list.html", passes=rows)
+    pass_list = db.session.execute(
+        db.select(MuseumPass).order_by(MuseumPass.name).options(selectinload(MuseumPass.prices))
+    ).scalars().all()
+
+    # The museums behind each pass: those with a ticket linked to it. Like the
+    # museum page, a ticket only counts while it covers at least one current
+    # exhibition: no links, or only archived ones (ended before today), and it
+    # is left out.
+    today = date.today()
+    current = db.or_(Exhibition.end_date.is_(None), Exhibition.end_date >= today)
+    museums_by_pass: dict[int, list[MuseumRef]] = {}
+    found = db.session.execute(
+        db.select(Ticket.pass_id, Museum.id, Museum.name, Museum.city, Museum.country)
+        .join(Museum, Museum.id == Ticket.museum_id)
+        .where(Ticket.pass_id.is_not(None), Ticket.exhibitions.any(current))
+        .distinct()
+    ).all()
+    for pass_id, museum_id, name, city, country in found:
+        museums_by_pass.setdefault(pass_id, []).append(MuseumRef(museum_id, name, city, country))
+
+    view = build_pass_list(
+        pass_list, museums_by_pass,
+        q=request.args.get("q", "").strip(),
+        transport=request.args.get("transport") == "1",
+        duration=request.args.get("duration", ""),
+        place=request.args.get("place", ""),
+        sort=request.args.get("sort", "name"),
+    )
+    return render_template("museums/museum_pass_list.html", view=view, sorts=SORTS, max_compare=MAX_COMPARE)
+
+
+@bp.route("/passes/compare")
+def pass_compare():
+    ids = []
+    for raw in request.args.getlist("ids"):
+        if raw.isdigit() and int(raw) not in ids:
+            ids.append(int(raw))
+    ids = ids[:MAX_COMPARE]
+
+    chosen = db.session.execute(
+        db.select(MuseumPass).where(MuseumPass.id.in_(ids)).options(selectinload(MuseumPass.prices))
+    ).scalars().all()
+    chosen.sort(key=lambda p: ids.index(p.id))
+    if len(chosen) < 2:
+        return render_template("museums/museum_pass_compare.html", comparison=None, max_compare=MAX_COMPARE)
+
+    museums = db.session.execute(
+        db.select(Museum)
+        .where(Museum.tickets.any(Ticket.pass_id.in_([p.id for p in chosen])))
+        .order_by(Museum.name)
+        .options(
+            selectinload(Museum.exhibitions),
+            selectinload(Museum.tickets).selectinload(Ticket.exhibitions),
+            selectinload(Museum.tickets).selectinload(Ticket.museum_pass),
+        )
+    ).scalars().all()
+    # build_pass_museums skips museums without a ticket for that pass, so passing all is fine.
+    comparison = build_pass_comparison(chosen, museums, date.today())
+    return render_template("museums/museum_pass_compare.html", comparison=comparison, max_compare=MAX_COMPARE)
 
 
 # TODO: museum detail page, e.g. /museums/<slug>
