@@ -33,7 +33,9 @@ from datetime import time
 from typing import Iterable, Optional
 from .exhibitions import exhibition_sort_key, is_archived, set_title
 from .holidays import holiday_name, holiday_order
-from .periods import FULL_MONTHS, MONTHS, period_of, period_sort_key, period_text
+from .periods import FULL_MONTHS, MONTHS, covers_whole_year, period_of, period_sort_key, period_text
+
+YEAR_ROUND = (None, None, None, None)
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 ORDINALS = {1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth", -1: "Last"}
@@ -190,11 +192,29 @@ def build_opening_hours(rows: Iterable) -> OpeningHoursView:
         else:
             special_rows.append(h)
 
+    # A year-round weekday row applies in every season. So each seasonal table
+    # also gets the year-round days it has no rows of its own for (a museum
+    # closed every Monday all year shows "Closed" on Monday in every season).
+    year_round_days = by_period.get(YEAR_ROUND)
+    seasons = [p for p in by_period if p != YEAR_ROUND]
+    if year_round_days and seasons:
+        for period in seasons:
+            for i in range(7):
+                if not by_period[period][i]:
+                    by_period[period][i] = year_round_days[i]
+        # The year-round table only stays for the part of the year the seasons leave open.
+        if covers_whole_year(seasons):
+            del by_period[YEAR_ROUND]
+
     regular = []
     for period in sorted(by_period, key=period_sort_key):
-        year_round = period[0] is None
+        year_round = period == YEAR_ROUND
+        if year_round:
+            title = "Rest of the year" if seasons else "All year"
+        else:
+            title = period_text(*period)
         regular.append(Schedule(
-            title="All year" if year_round else period_text(*period),
+            title=title,
             is_year_round=year_round,
             days=[
                 DayHours(WEEKDAYS[i], [Slot(*_fmt_hours(h), notes=h.notes or "") for h in sorted(by_period[period][i], key=_start)])

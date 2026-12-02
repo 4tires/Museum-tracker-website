@@ -6,6 +6,9 @@ four empty is "year-round". These helpers are shared by anything that groups
 rows by period: opening hours today, ticket prices later.
 """
 
+from calendar import monthrange
+from datetime import date
+
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
                "August", "September", "October", "November", "December"]
@@ -43,3 +46,23 @@ def period_sort_key(period: tuple):
         day_from or 0,
         month_to or 0,
         day_to or 0)
+
+
+def _day_of_year(month: int, day: int) -> int:
+    """Day of a non-leap year (1-365); a day past the end of the month counts as its last day."""
+    return date(2023, month, min(day, monthrange(2023, month)[1])).timetuple().tm_yday
+
+
+def covers_whole_year(periods) -> bool:
+    """True when the (seasonal) periods together cover every day of the year.
+
+    A period without days covers its months completely ("Feb - Mar"). Periods
+    may overlap. A year-round period covers everything; an empty list nothing.
+    """
+    covered = set()
+    for month_from, day_from, month_to, day_to in periods:
+        if month_from is None or month_to is None:
+            return True
+        covered.update(range(_day_of_year(month_from, day_from or 1),
+                             _day_of_year(month_to, day_to or 31) + 1))
+    return len(covered) == 365

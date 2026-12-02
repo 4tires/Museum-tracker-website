@@ -54,7 +54,7 @@ from typing import Optional
 
 from .exhibitions import exhibition_sort_key, is_archived, set_title as _set_title
 from .hours import rule_text
-from .periods import period_of, period_sort_key, period_text
+from .periods import covers_whole_year, period_of, period_sort_key, period_text
 
 CURRENCY_SYMBOLS = {"EUR": "€"}
 
@@ -554,18 +554,22 @@ def build_tickets(tickets, exhibitions, today: date) -> TicketsView:
 
     schedules = []
     periods = sorted(set(seasonal) | set(rules_by_period), key=period_sort_key)
-    if periods:
-        for period in periods:
-            schedules.append(_schedule(
-                period,
-                year_round + seasonal.get(period, []),
-                year_round_rules + rules_by_period.get(period, []),
-                current, position, baseline,
-            ))
-    elif year_round or year_round_rules:
+    for period in periods:
         schedules.append(_schedule(
-            (None, None, None, None), year_round, year_round_rules, current, position, baseline,
+            period,
+            year_round + seasonal.get(period, []),
+            year_round_rules + rules_by_period.get(period, []),
+            current, position, baseline,
         ))
+    # Year-round tickets get their own grid when there are no seasons, or when
+    # the seasons leave part of the year open.
+    if (year_round or year_round_rules) and not covers_whole_year(periods):
+        year_round_schedule = _schedule(
+            (None, None, None, None), year_round, year_round_rules, current, position, baseline,
+        )
+        if periods:
+            year_round_schedule.title = "Rest of the year"
+        schedules.insert(0, year_round_schedule)
 
     if not schedules:
         return TicketsView()
