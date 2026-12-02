@@ -1,6 +1,6 @@
 from datetime import date
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, redirect, render_template, request, url_for
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
@@ -12,6 +12,7 @@ from .passes import (
     build_pass_museums, build_pass_prices,
 )
 from .tickets import build_tickets
+from .trip import MAX_TRAVELLERS, MAX_MUSEUMS, apply_action, build_trip, parse_trip, serialize_trip
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
 
@@ -191,4 +192,66 @@ def museum_pass(pass_id):
         museum_pass=pass_,
         prices=build_pass_prices(pass_.prices),
         pass_museums=build_pass_museums(pass_, museums, date.today()),
+    )
+
+
+@bp.route("/trip")
+def trip():
+    """Plan a visit: pick museums, say who is going and when, get the tickets and the cost."""
+    plan = parse_trip(request.args)
+
+    # The add / remove / update buttons change the plan, then redirect to the
+    # plan's own address, so the address in the bar is always a clean, shareable one.
+    action = request.args.get("action", "")
+    if action:
+        add_id = request.args.get("add_museum", type=int)
+        if add_id is not None and db.session.get(Museum, add_id) is None:
+            add_id = None
+        if apply_action(plan, action, add_id):
+            return redirect(url_for("museums.trip", **serialize_trip(plan)))
+
+    museums = []
+    if plan.museum_ids:
+        found = db.session.execute(
+            db.select(Museum)
+            .where(Museum.id.in_(plan.museum_ids))
+            .options(
+                selectinload(Museum.exhibitions),
+                selectinload(Museum.tickets).selectinload(Ticket.exhibitions),
+                selectinload(Museum.tickets).selectinload(Ticket.museum_pass),
+                selectinload(Museum.opening_hours).selectinload(OpeningHours.exhibitions),
+            )
+        ).scalars().all()
+        by_id = {m.id: m for m in found}
+        plan.museum_ids = [i for i in plan.museum_ids if i in by_id]   # a deleted museum drops out
+        museums = [by_id[i] for i in plan.museum_ids]
+
+    all_passes = db.session.execute(
+        db.select(MuseumPass).order_by(MuseumPass.name).options(selectinload(MuseumPass.prices))
+    ).scalars().all()
+    view = build_trip(plan, museums, all_passes, date.today()) if museums else None
+
+    # What the form offers.
+    all_museums = db.session.execute(db.select(Museum).order_by(Museum.city, Museum.name)).scalars().all()
+    available = {}
+    for m in all_museums:
+        if m.id not in plan.museum_ids:
+            available.setdefault(m.city, []).append(m)
+    countries = sorted(set(db.session.execute(
+        db.select(Ticket.resident_country).where(Ticket.resident_country.is_not(None)).distinct()
+    ).scalars().all()))
+    municipalities = sorted(set(db.session.execute(
+        db.select(Ticket.resident_municipality).where(Ticket.resident_municipality.is_not(None)).distinct()
+    ).scalars().all()))
+
+    return render_template(
+        "museums/trip.html",
+        plan=plan,
+        view=view,
+        available=available,
+        countries=countries,
+        municipalities=municipalities,
+        all_passes=all_passes,
+        max_travellers=MAX_TRAVELLERS,
+        max_museums=MAX_MUSEUMS,
     )
