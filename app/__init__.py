@@ -28,14 +28,16 @@ def create_app(config_class=Config):
     # Import models so Flask-Migrate can see them.
     from . import models  # noqa: F401
     from .museums import bp as museums_bp
+    from .users import bp as users_bp
     from .admin import admin
     from flask_security import SQLAlchemyUserDatastore
     from .auth.forms import ExtendedRegisterForm
-    
+
     user_datastore = SQLAlchemyUserDatastore(db, models.User, models.Role)
     security.init_app(app, user_datastore, register_form=ExtendedRegisterForm)
     admin.init_app(app)
 
     app.register_blueprint(museums_bp)
+    app.register_blueprint(users_bp)
 
     return app

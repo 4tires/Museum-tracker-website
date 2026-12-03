@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+
+{# One template for the user's own page (public=False) and the public profile
+   (public=True). The view never contains private data when public, so the
+   `public` checks below are only about wording. #}
+
+{% block title %}Museum Tracker · {{ view.username if public else "My page" }}{% endblock %}
+
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}">
+{% endblock %}
+
+{# A visit date: the full date on your own page, only month and year on the public one. #}
+{% macro when(d, public) -%}
+  {{ d.strftime("%B %Y") if public else d.strftime("%d/%m/%Y") }}
+{%- endmacro %}
+
+{% macro thumb(url) -%}
+  {% if url %}<img class="profile-thumb" src="{{ url }}" alt="" loading="lazy">{% else %}<span class="profile-thumb" aria-hidden="true"></span>{% endif %}
+{%- endmacro %}
+
+{% macro rating(value) -%}
+  {% if value %}<span class="rating">{{ value }}/10</span>{% endif %}
+{%- endmacro %}
+
+{% macro museum_row(m, public) %}
+  <li>
+    {{ thumb(m.image_url) }}
+    <div>
+      <strong><a href="{{ url_for('museums.museum', museum_id=m.museum_id) }}">{{ m.name }}</a></strong>
+      <span class="muted">· {{ m.city }}</span> {{ rating(m.rating) }}
+      <br><span class="muted">
+        {{ m.visits }} visit{{ 's' if m.visits != 1 }} · last {{ 'in' if public else 'on' }} {{ when(m.last_visit, public) }}
+      </span>
+    </div>
+  </li>
+{% endmacro %}
+
+{% macro exhibition_row(e, public) %}
+  <li>
+    {{ thumb(e.image_url) }}
+    <div>
+      <strong><a href="{{ url_for('museums.exhibition', exhibition_id=e.exhibition_id) }}">{{ e.name }}</a></strong>
+      <span class="muted">· <a href="{{ url_for('museums.museum', museum_id=e.museum_id) }}">{{ e.museum_name }}</a></span>
+      {{ rating(e.rating) }}
+      <br><span class="muted">
+        {{ e.visits }} visit{{ 's' if e.visits != 1 }} · last {{ 'in' if public else 'on' }} {{ when(e.last_visit, public) }}{% if e.duration %} · {{ e.duration }}{% endif %}
+      </span>
+    </div>
+  </li>
+{% endmacro %}
+
+{% macro wishlist_museum_row(w, public) %}
+  <li>
+    <div>
+      <a href="{{ url_for('museums.museum', museum_id=w.museum_id) }}">{{ w.name }}</a>
+      <span class="muted">· {{ w.city }}{% if w.visited %} · already visited{% endif %}</span>
+    </div>
+  </li>
+{% endmacro %}
+
+{% macro wishlist_exhibition_row(w, public) %}
+  <li>
+    <div>
+      <a href="{{ url_for('museums.exhibition', exhibition_id=w.exhibition_id) }}">{{ w.name }}</a>
+      <span class="muted">
+        · <a href="{{ url_for('museums.museum', museum_id=w.museum_id) }}">{{ w.museum_name }}</a>
+        {% if w.ended %}· ended{% elif w.visited %}· already seen{% endif %}
+      </span>
+    </div>
+  </li>
+{% endmacro %}
+
+{% macro review_row(r, public) %}
+  <li>
+    <div>
+      <strong>
+        {% if r.exhibition_id %}
+          <a href="{{ url_for('museums.exhibition', exhibition_id=r.exhibition_id) }}">{{ r.name }}</a>
+        {% else %}
+          <a href="{{ url_for('museums.museum', museum_id=r.museum_id) }}">{{ r.name }}</a>
+        {% endif %}
+      </strong>
+      {% if r.exhibition_id %}<span class="muted">· {{ r.museum_name }}</span>{% endif %}
+      {{ rating(r.rating) }}
+      <span class="muted">· {{ r.written.strftime("%d/%m/%Y") }}</span>
+      {% if r.text %}<p class="long-text review-text">{{ r.text }}</p>{% endif %}
+    </div>
+  </li>
+{% endmacro %}
+
+{# A list that shows the first `limit` rows and folds the rest into "Show N more". #}
+{% macro rows(items, row, public, limit=8) %}
+  <ul class="profile-list">
+    {% for i in items[:limit] %}{{ row(i, public) }}{% endfor %}
+  </ul>
+  {% if items | length > limit %}
+    <details class="profile-more">
+      <summary>Show {{ items | length - limit }} more</summary>
+      <ul class="profile-list">
+        {% for i in items[limit:] %}{{ row(i, public) }}{% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+  {% if public and is_own %}
+    <p class="profile-banner">
+      {% if is_public %}
+        This is how other people see your profile.
+      {% else %}
+        Your profile is private: this preview is only visible to you.
+      {% endif %}
+      <a href="{{ url_for('users.me') }}">Back to my page</a>
+    </p>
+  {% endif %}
+
+  <header class="profile-header">
+    <h1>{{ view.username }}</h1>
+    <p class="muted">
+      {% if not public and view.full_name %}{{ view.full_name }}{% if view.member_since %} · {% endif %}{% endif %}
+      {% if view.member_since %}Member since {{ view.member_since }}{% endif %}
+    </p>
+    {% if not public %}
+      <dl class="museum-details">
+        <dt>Email</dt>
+        <dd>{{ view.email }}</dd>
+        {% if view.age is not none %}
+          <dt>Age</dt>
+          <dd>{{ view.age }}</dd>
+        {% endif %}
+        {% if view.residence %}
+          <dt>Resident of</dt>
+          <dd>{{ view.residence }}</dd>
+        {% endif %}
+        {% if view.is_student %}
+          <dt>Student</dt>
+          <dd>Yes</dd>
+        {% endif %}
+      </dl>
+      <form class="profile-privacy" action="{{ url_for('users.set_privacy') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p>
+          <strong>Your profile is {{ "public" if is_public else "private" }}.</strong>
+          {% if is_public %}
+            Anyone can see your username, visits and reviews at
+            <a href="{{ url_for('users.public_profile', username=view.username) }}">your public profile</a>.
+          {% else %}
+            Nobody else can see your page. Make it public to share your visits and reviews.
+          {% endif %}
+          Your email, name, age, residence and wishlist are never shown to others.
+        </p>
+        <button type="submit" name="is_public" value="{{ '0' if is_public else '1' }}">
+          {{ "Make my profile private" if is_public else "Make my profile public" }}
+        </button>
+        {% if not is_public %}
+          <a href="{{ url_for('users.public_profile', username=view.username) }}">Preview public profile</a>
+        {% endif %}
+      </form>
+    {% endif %}
+  </header>
+
+  <ul class="stat-grid">
+    {% for s in view.stats %}
+      <li class="stat">
+        <span class="stat-value">{{ s.value }}</span>
+        <span class="stat-label">{{ s.label }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if not public %}
+    <p class="profile-actions">
+      <a href="{{ url_for('museums.trip', **view.trip_params) }}">Plan a trip</a>
+      {% if view.wishlist_trip_params %}
+        · <a href="{{ url_for('museums.trip', **view.wishlist_trip_params) }}">Plan a trip with my wishlist</a>
+      {% endif %}
+    </p>
+  {% endif %}
+
+  <section class="profile-section">
+    <h2>Visited museums</h2>
+    {% if view.visited_museums %}
+      {{ rows(view.visited_museums, museum_row, public) }}
+    {% elif public %}
+      <p class="muted">{{ view.username }} hasn't visited any museums yet.</p>
+    {% else %}
+      <p class="muted">No museum visits yet. <a href="{{ url_for('museums.museums') }}">Browse the museums</a>.</p>
+    {% endif %}
+  </section>
+
+  <section class="profile-section">
+    <h2>Exhibitions seen</h2>
+    {% if view.seen_exhibitions %}
+      {{ rows(view.seen_exhibitions, exhibition_row, public) }}
+    {% else %}
+      <p class="muted">No exhibition visits yet.</p>
+    {% endif %}
+  </section>
+
+  {% if not public %}
+    <section class="profile-section">
+      <h2>Wishlist</h2>
+      {% if view.wishlist_museums or view.wishlist_exhibitions %}
+        {% if view.wishlist_museums %}
+          <h3>Museums</h3>
+          {{ rows(view.wishlist_museums, wishlist_museum_row, public) }}
+        {% endif %}
+        {% if view.wishlist_exhibitions %}
+          <h3>Exhibitions</h3>
+          {{ rows(view.wishlist_exhibitions, wishlist_exhibition_row, public) }}
+        {% endif %}
+      {% else %}
+        <p class="muted">Your wishlist is empty.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="profile-section">
+    <h2>{{ "Reviews" if public else "My reviews" }}</h2>
+    {% if view.reviews %}
+      {{ rows(view.reviews, review_row, public, limit=5) }}
+    {% elif public %}
+      <p class="muted">{{ view.username }} hasn't written any reviews yet.</p>
+    {% else %}
+      <p class="muted">You haven't reviewed anything yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}

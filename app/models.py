@@ -1,4 +1,4 @@
-from sqlalchemy import event, String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Table, Column, Enum, Integer, Time, Index, text
+from sqlalchemy import event, String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Table, Column, Enum, Integer, Time, Index, text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship, Session
 from flask_security import UserMixin, RoleMixin
 
@@ -38,6 +38,8 @@ class User(UserMixin, db.Model):
     password: Mapped[str] = mapped_column(String(255))
     birth_date: Mapped[date]
     is_student: Mapped[bool] = mapped_column(default=False)
+    # Public profile at /users/<username>; private (only the user sees their page) until switched on.
+    is_public: Mapped[bool] = mapped_column(default=False, server_default=false())
     resident_country: Mapped[str] = mapped_column(String(50))
     resident_municipality: Mapped[str] = mapped_column(String(50))
 
