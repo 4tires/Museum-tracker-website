@@ -1,4 +1,5 @@
-"""Display logic for a pass page (city card, museum pass, ...).
+"""Display logic for the pass pages (city card, museum pass, ...): the pass
+page, the passes list and the comparison page.
 
 Mirrors hours.py and tickets.py: the database stores PassPrice rows and
 Ticket rows, and this module turns them into what the page shows.
@@ -22,11 +23,16 @@ What the page shows
 
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from .tickets import (
     UNIT_HOURS, Schedule, _age_phrase, _duration_text, _money, _residency, build_tickets,
 )
+
+
+MAX_COMPARE = 4   # passes side by side on the comparison page
+
+SORTS = {"name": "Name", "price": "Lowest price", "museums": "Most museums"}
 
 
 # --- What the template receives -------------------------------------------
@@ -164,3 +170,185 @@ def build_pass_museums(museum_pass, museums, today: date) -> list[PassMuseum]:
         if schedules:
             result.append(PassMuseum(museum=museum, schedules=schedules))
     return result
+
+
+# --- Passes list -----------------------------------------------------------
+
+class MuseumRef(NamedTuple):
+    """The little the list needs to know about a museum."""
+    id: int
+    name: str
+    city: str
+    country: str
+
+
+@dataclass
+class PassRow:
+    museum_pass: object
+    prices: str                 # "€13.00 – €42.00" or ''
+    durations: str              # "24 hours, 48 hours" or ''
+    museums: list[MuseumRef]    # sorted by name
+
+
+@dataclass
+class PassListView:
+    rows: list[PassRow]
+    total: int                              # passes before filtering
+    q: str
+    transport: bool
+    duration: str                           # selected option value, or ''
+    place: str                              # selected city, or ''
+    sort: str
+    durations: list[tuple[str, str]]        # (value, text) options
+    places: list[tuple[str, list[str]]]     # (country, cities) options
+
+    @property
+    def is_filtered(self) -> bool:
+        return bool(self.q or self.transport or self.duration or self.place)
+
+
+def _duration_value(key: tuple) -> str:
+    """A _duration_key as a form value: (24, 24, 'hours') -> '24-hours'."""
+    return f"{key[1]}-{key[2]}"
+
+
+def _lowest_price(prices):
+    return min((p.price for p in prices if p.price > 0), default=None)
+
+
+def build_pass_list(passes, museums_by_pass, *, q="", transport=False,
+                    duration="", place="", sort="name") -> PassListView:
+    """Filter and sort the passes.
+
+    `passes` must have their prices loaded; `museums_by_pass` maps a pass id to
+    its MuseumRefs. The search matches the pass name, or the name or city of
+    one of its museums.
+    """
+    all_durations = sorted({_duration_key(p) for mp in passes for p in mp.prices})
+    cities: dict[str, set] = {}
+    for refs in museums_by_pass.values():
+        for m in refs:
+            cities.setdefault(m.country, set()).add(m.city)
+
+    if sort not in SORTS:
+        sort = "name"
+    needle = q.casefold()
+
+    found = []
+    for mp in passes:
+        museums = sorted(museums_by_pass.get(mp.id, []), key=lambda m: m.name.casefold())
+        keys = sorted({_duration_key(p) for p in mp.prices})
+        if needle and not any(
+            needle in text.casefold()
+            for text in [mp.name, *(m.name for m in museums), *(m.city for m in museums)]
+        ):
+            continue
+        if transport and not mp.includes_transport:
+            continue
+        if duration and duration not in {_duration_value(k) for k in keys}:
+            continue
+        if place and not any(m.city == place for m in museums):
+            continue
+        found.append(PassRow(
+            museum_pass=mp,
+            prices=price_range_text(mp.prices),
+            durations=", ".join(_duration_text(value, unit) for _, value, unit in keys),
+            museums=museums,
+        ))
+
+    def by_name(row):
+        return row.museum_pass.name.casefold()
+
+    def by_price(row):
+        low = _lowest_price(row.museum_pass.prices)
+        # Passes with no price go last.
+        return (low is None, low or 0, by_name(row))
+
+    def by_museums(row):
+        return (-len(row.museums), by_name(row))
+
+    found.sort(key={"name": by_name, "price": by_price, "museums": by_museums}[sort])
+
+    return PassListView(
+        rows=found,
+        total=len(passes),
+        q=q,
+        transport=transport,
+        duration=duration,
+        place=place,
+        sort=sort,
+        durations=[(_duration_value(k), _duration_text(k[1], k[2])) for k in all_durations],
+        places=[(country, sorted(names)) for country, names in sorted(cities.items())],
+    )
+
+
+# --- Comparison ------------------------------------------------------------
+
+@dataclass
+class ComparedPass:
+    museum_pass: object
+    prices: PricesView
+    museum_count: int
+
+
+@dataclass
+class CompareLine:
+    price: str          # "Included in pass", "€5.00"
+    detail: str = ""    # exhibition, season, ticket label or special day
+
+
+@dataclass
+class CompareRow:
+    museum: object
+    cells: list[list[CompareLine]]   # one per pass; empty = pass not accepted
+
+
+@dataclass
+class Comparison:
+    passes: list[ComparedPass]
+    rows: list[CompareRow]
+
+
+def _compare_lines(schedules, pass_name: str) -> list[CompareLine]:
+    """Flatten one museum's trimmed grids into what this pass makes you pay."""
+    lines = []
+    for s in schedules:
+        season = "" if s.is_year_round else s.title
+        rows = [(r, "") for r in s.rows if r.audience == pass_name]
+        rows += [(r, r.when) for r in s.rule_rows if r.who == pass_name]
+        for row, when in rows:
+            for column, cell in zip(s.columns, row.cells):
+                for entry in cell or []:
+                    parts = [
+                        column.title if len(s.columns) > 1 else "",
+                        entry.label if len(cell) > 1 else "",
+                        when,
+                        season,
+                    ]
+                    line = CompareLine(entry.price, " · ".join(p for p in parts if p))
+                    if line not in lines:
+                        lines.append(line)
+    return lines
+
+
+def build_pass_comparison(passes, museums, today: date) -> Comparison:
+    """The chosen passes side by side: prices, then one row per museum.
+
+    `passes` must have their prices loaded and `museums` what
+    build_pass_museums needs. Rows follow the order of `museums`.
+    """
+    compared, accepted = [], []
+    for mp in passes:
+        lines_by_museum = {
+            pm.museum.id: _compare_lines(pm.schedules, mp.name)
+            for pm in build_pass_museums(mp, museums, today)
+        }
+        accepted.append(lines_by_museum)
+        compared.append(ComparedPass(mp, build_pass_prices(mp.prices), len(lines_by_museum)))
+
+    rows = [
+        CompareRow(museum=m, cells=[lines.get(m.id, []) for lines in accepted])
+        for m in museums
+        if any(m.id in lines for lines in accepted)
+    ]
+    return Comparison(passes=compared, rows=rows)

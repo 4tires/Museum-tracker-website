@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "macros.html" import note %}
+
+{% block title %}Museum Tracker · Compare passes{% endblock %}
+
+{% block content %}
+  <h1>Compare passes</h1>
+  <p><a href="{{ url_for('museums.passes') }}">Back to all passes</a></p>
+
+  {% if comparison is none %}
+    <p class="muted">Choose at least 2 passes (up to {{ max_compare }}) on the passes list.</p>
+  {% else %}
+    <div class="table-scroll">
+      <table class="ticket-table compare-table">
+        <thead>
+          <tr>
+            <td></td>
+            {% for c in comparison.passes %}
+              <th scope="col">
+                <a href="{{ url_for('museums.museum_pass', pass_id=c.museum_pass.id) }}">{{ c.museum_pass.name }}</a>{{ note(c.museum_pass.notes) }}
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Price</th>
+            {% for c in comparison.passes %}
+              <td>
+                {% for row in c.prices.rows %}
+                  {{ row.audience }}{% if row.conditions %} <span class="muted">({{ row.conditions }})</span>{% endif %}:
+                  {% for cell in row.cells %}
+                    {% if cell is not none %}
+                      <br>{{ cell.price }}{{ note(cell.notes) }} <span class="muted">· {{ c.prices.columns[loop.index0] }}</span>
+                    {% endif %}
+                  {% endfor %}
+                  {% if not loop.last %}<br>{% endif %}
+                {% else %}
+                  <span class="muted">—</span>
+                {% endfor %}
+              </td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <th scope="row">Public transport</th>
+            {% for c in comparison.passes %}
+              <td>{{ "Included" if c.museum_pass.includes_transport else "Not included" }}</td>
+            {% endfor %}
+          </tr>
+          <tr>
+            <th scope="row">Museums</th>
+            {% for c in comparison.passes %}<td>{{ c.museum_count }}</td>{% endfor %}
+          </tr>
+
+          <tr class="rule-heading">
+            <th scope="colgroup" colspan="{{ comparison.passes | length + 1 }}">What you pay at each museum with the pass</th>
+          </tr>
+          {% for row in comparison.rows %}
+            <tr>
+              <th scope="row">
+                <a href="{{ url_for('museums.museum', museum_id=row.museum.id) }}">{{ row.museum.name }}</a><br>
+                <span class="muted">{{ row.museum.city }}</span>
+              </th>
+              {% for lines in row.cells %}
+                <td>
+                  {% for line in lines %}
+                    {{ line.price }}
+                    {% if line.detail %}<span class="muted">({{ line.detail }})</span>{% endif %}
+                    {% if not loop.last %}<br>{% endif %}
+                  {% else %}
+                    <span class="muted">—</span>
+                  {% endfor %}
+                </td>
+              {% endfor %}
+            </tr>
+          {% else %}
+            <tr><td colspan="{{ comparison.passes | length + 1 }}" class="muted">No museums listed for these passes yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

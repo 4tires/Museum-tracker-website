@@ -6,32 +6,102 @@
 {% block content %}
   <h1>Passes</h1>
 
-  {% if not passes %}
+  {% if not view.total %}
     <p class="muted">No passes listed yet.</p>
   {% else %}
-    <div class="table-scroll">
-      <table class="ticket-table">
-        <thead>
-          <tr>
-            <th scope="col">Pass</th>
-            <th scope="col">Price</th>
-            <th scope="col">Transport</th>
-            <th scope="col">Museums</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in passes %}
-            <tr>
-              <th scope="row">
-                <a href="{{ url_for('museums.museum_pass', pass_id=row.pass.id) }}">{{ row.pass.name }}</a>{{ note(row.pass.notes) }}
-              </th>
-              <td>{% if row.prices %}{{ row.prices }}{% else %}<span class="muted">—</span>{% endif %}</td>
-              <td>{% if row.pass.includes_transport %}Included{% else %}<span class="muted">No</span>{% endif %}</td>
-              <td>{% if row.museums %}{{ row.museums }}{% else %}<span class="muted">—</span>{% endif %}</td>
-            </tr>
+    <form method="get" action="{{ url_for('museums.passes') }}" class="pass-filters">
+      <label class="pass-search">
+        <span>Search</span>
+        <input type="search" name="q" value="{{ view.q }}" placeholder="Pass, museum or city">
+      </label>
+      <label>
+        <span>City</span>
+        <select name="place">
+          <option value="">Any</option>
+          {% for country, cities in view.places %}
+            <optgroup label="{{ country }}">
+              {% for city in cities %}
+                <option value="{{ city }}"{% if city == view.place %} selected{% endif %}>{{ city }}</option>
+              {% endfor %}
+            </optgroup>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
+        </select>
+      </label>
+      <label>
+        <span>Duration</span>
+        <select name="duration">
+          <option value="">Any</option>
+          {% for value, text in view.durations %}
+            <option value="{{ value }}"{% if value == view.duration %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>Sort by</span>
+        <select name="sort">
+          {% for value, text in sorts.items() %}
+            <option value="{{ value }}"{% if value == view.sort %} selected{% endif %}>{{ text }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="pass-check">
+        <input type="checkbox" name="transport" value="1"{% if view.transport %} checked{% endif %}>
+        <span>Includes transport</span>
+      </label>
+      <div class="pass-filter-actions">
+        <button type="submit">Apply</button>
+        {% if view.is_filtered %}<a href="{{ url_for('museums.passes') }}">Clear</a>{% endif %}
+      </div>
+    </form>
+
+    {% if not view.rows %}
+      <p class="muted">No passes match these filters.</p>
+    {% else %}
+      <p class="muted">Showing {{ view.rows | length }} of {{ view.total }}. Tick 2 to {{ max_compare }} passes to compare them.</p>
+
+      <form method="get" action="{{ url_for('museums.pass_compare') }}">
+        <div class="table-scroll">
+          <table class="ticket-table pass-list">
+            <thead>
+              <tr>
+                <th scope="col"><span class="visually-hidden">Compare</span></th>
+                <th scope="col">Pass</th>
+                <th scope="col">Price</th>
+                <th scope="col">Duration</th>
+                <th scope="col">Transport</th>
+                <th scope="col">Museums</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in view.rows %}
+                {% set p = row.museum_pass %}
+                <tr>
+                  <td><input type="checkbox" name="ids" value="{{ p.id }}" aria-label="Compare {{ p.name }}"></td>
+                  <th scope="row">
+                    <a href="{{ url_for('museums.museum_pass', pass_id=p.id) }}">{{ p.name }}</a>{{ note(p.notes) }}
+                  </th>
+                  <td>{% if row.prices %}{{ row.prices }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td>{% if row.durations %}{{ row.durations }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td>{% if p.includes_transport %}Included{% else %}<span class="muted">No</span>{% endif %}</td>
+                  <td>
+                    {% if row.museums %}
+                      <details>
+                        <summary>{{ row.museums | length }}</summary>
+                        {% for m in row.museums %}
+                          <a href="{{ url_for('museums.museum', museum_id=m.id) }}">{{ m.name }}</a>{% if not loop.last %}<br>{% endif %}
+                        {% endfor %}
+                      </details>
+                    {% else %}
+                      <span class="muted">—</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <button type="submit">Compare selected</button>
+      </form>
+    {% endif %}
   {% endif %}
 {% endblock %}
