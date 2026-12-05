@@ -29,11 +29,14 @@ block on the page, built with build_opening_hours() like the museum's.
 """
 
 from dataclasses import dataclass, field
-from datetime import time
+from datetime import date, time
 from typing import Iterable, Optional
 from .exhibitions import exhibition_sort_key, is_archived, set_title
-from .holidays import holiday_name, holiday_order
-from .periods import FULL_MONTHS, MONTHS, covers_whole_year, period_of, period_sort_key, period_text
+from .holidays import holiday_name, holiday_order, movable_date, public_holiday_name
+from .periods import (
+    FULL_MONTHS, MONTHS, covers_whole_year, in_period, matches_week_of_month,
+    period_of, period_sort_key, period_text,
+)
 
 YEAR_ROUND = (None, None, None, None)
 
@@ -293,3 +296,49 @@ def build_museum_hours(rows: Iterable, exhibitions: Iterable, today) -> MuseumHo
         for ids in sorted(by_set, key=set_key)
     ]
     return MuseumHours(museum=build_opening_hours(museum_rows), spaces=spaces)
+
+
+# --- One particular date (used by the trip planner) -------------------------
+
+@dataclass
+class DayOpening:
+    state: str                                   # "open", "closed" or "unknown"
+    rows: list = field(default_factory=list)     # the rows that apply, earliest first
+
+    @property
+    def text(self) -> str:
+        if self.state == "unknown":
+            return "Hours unknown"
+        if self.state == "closed":
+            return "Closed"
+        return ", ".join(f"{h.start_time:%H:%M}–{h.end_time:%H:%M}" for h in self.rows)
+
+
+def _applies_on(h, d: date, country: Optional[str]) -> bool:
+    if not in_period(h, d):
+        return False
+    if getattr(h, "movable_holiday", None):
+        return d == movable_date(h.movable_holiday, d.year, country)
+    if h.holidays:
+        return bool(public_holiday_name(country, d))
+    if h.month is not None:
+        return (d.month, d.day) == (h.month, h.day)
+    if h.weekday is not None:
+        return d.weekday() == h.weekday and matches_week_of_month(h.week_of_month, d)
+    return True
+
+
+def opening_on(rows: Iterable, d: date, country: Optional[str]) -> DayOpening:
+    """A matching closed row wins, then special rows, then regular ones
+    (seasonal before year-round). Nothing matching means unknown, not closed.
+
+    `country` is the museum's two-letter code, which decides the holidays."""
+    matching = [h for h in rows if _applies_on(h, d, country)]
+    closed = [h for h in matching if h.is_closed]
+    if closed:
+        return DayOpening("closed", closed)
+    special = [h for h in matching if h.is_special or not _is_weekly_schedule(h)]
+    regular = [h for h in matching if h not in special]
+    seasonal = [h for h in regular if period_of(h) != YEAR_ROUND]
+    chosen = special or seasonal or regular
+    return DayOpening("open" if chosen else "unknown", sorted(chosen, key=_start))

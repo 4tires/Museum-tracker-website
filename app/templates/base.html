@@ -36,5 +36,6 @@
   </main>
   <script src="{{ url_for('static', filename='notes.js') }}"></script>
   <script src="{{ url_for('static', filename='period_tabs.js') }}"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

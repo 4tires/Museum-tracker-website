@@ -13,6 +13,29 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
                "August", "September", "October", "November", "December"]
 
+def age_on(born: date, day: date) -> int:
+    return day.year - born.year - ((day.month, day.day) < (born.month, born.day))
+
+
+def in_period(row, day: date) -> bool:
+    """Is the date inside the row's yearly period? (No period = always.)"""
+    if row.month_from is None:
+        return True
+    return (row.month_from, row.day_from or 1) <= (day.month, day.day) <= (row.month_to, row.day_to or 31)
+
+
+def nth_weekday(day: date) -> tuple[int, bool]:
+    """(which one of its weekday in the month, is it the last one)."""
+    return (day.day - 1) // 7 + 1, day.day + 7 > monthrange(day.year, day.month)[1]
+
+
+def matches_week_of_month(week_of_month, day: date) -> bool:
+    if week_of_month is None:
+        return True
+    nth, is_last = nth_weekday(day)
+    return week_of_month == nth or (week_of_month == -1 and is_last)
+
+
 def period_of(row) -> tuple:
     """The row's period as a hashable key: (month_from, day_from, month_to, day_to)."""
     return (row.month_from, row.day_from, row.month_to, row.day_to)

@@ -10,3 +10,6 @@ nh3
 Flask-Security-Too
 Flask-Admin
 argon2-cffi
+pycountry
+holidays
+python-dateutil

@@ -40,7 +40,7 @@ class User(UserMixin, db.Model):
     is_student: Mapped[bool] = mapped_column(default=False)
     # Public profile at /users/<username>; private (only the user sees their page) until switched on.
     is_public: Mapped[bool] = mapped_column(default=False, server_default=false())
-    resident_country: Mapped[str] = mapped_column(String(50))
+    resident_country: Mapped[str] = mapped_column(String(2))   # "PT" (see countries.py)
     resident_municipality: Mapped[str] = mapped_column(String(50))
 
     # Flask Security
@@ -65,7 +65,7 @@ class Museum(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     # slug: Mapped[str] = mapped_column(String(220))
-    country: Mapped[str] = mapped_column(String(50))
+    country: Mapped[str] = mapped_column(String(2))        # "PT" (see countries.py)
     city: Mapped[str] = mapped_column(String(50))
     description: Mapped[Optional[str]] = mapped_column(Text)
     website: Mapped[Optional[str]] = mapped_column(String(254))

@@ -131,6 +131,8 @@ body {
 .auth-form .fs-div { display: grid; gap: 0.3rem; }
 .auth-form label { font-weight: 600; font-size: 0.9rem; }
 
+.auth-form select { font: inherit; width: 100%; padding: 0.5rem 0.75rem; border: 1px solid #ccc; border-radius: 0.4rem; background: #fff; }
+
 /* text, email, password, date */
 .auth-form input:not([type="checkbox"]):not([type="submit"]):not([type="hidden"]) {
   font: inherit;
@@ -208,25 +210,85 @@ body {
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Trip planner */
-.trip fieldset { border: 1px solid #ddd; border-radius: 0.4rem; margin: 0 0 1rem; padding: 0.5rem 1rem 0.75rem; }
-.trip legend { font-weight: 600; padding: 0 0.4rem; }
-.trip label { display: grid; gap: 0.2rem; font-size: 0.9rem; margin-bottom: 0.5rem; }
-.trip label > span { font-weight: 600; }
-.trip .trip-check { display: flex; align-items: center; gap: 0.4rem; }
-.trip .trip-check > span { font-weight: 400; }
-.trip input[type="number"], .trip input[type="date"], .trip select { font: inherit; padding: 0.35rem 0.5rem; max-width: min(100%, 20rem); }
-.trip .age-input { width: 6rem; }
-.trip-date { max-width: 14rem; margin-bottom: 1rem; }
-.traveller-list { display: grid; gap: 0.5rem; margin-bottom: 0.75rem; }
+.trip-dates { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.trip-dates label, .trip-add label { display: grid; gap: 0.2rem; }
+.trip-dates span, .trip-add label > span { font-weight: 600; font-size: 0.9rem; }
+.trip-dates input, .trip input[type="text"], .trip select { font: inherit; padding: 0.35rem 0.5rem; }
+.trip-add { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin-bottom: 0.75rem; }
+.trip-search { position: relative; flex: 1 1 16rem; }
+.trip-search input { width: 100%; box-sizing: border-box; }
+.trip-matches { position: absolute; z-index: 10; top: 100%; left: 0; right: 0; margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow-y: auto; background: #fff; border: 1px solid #ccc; border-radius: 0.4rem; box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); }
+.trip-matches li { padding: 0.4rem 0.75rem; cursor: pointer; }
+.trip-matches li[aria-selected="true"], .trip-matches li:hover { background: #eef3fa; }
+.trip-matches[hidden], .suggestion[hidden] { display: none; }
+.suggestion-row { display: flex; gap: 0.75rem; overflow-x: auto; padding-bottom: 0.5rem; margin-bottom: 1rem; }
+.suggestion { flex: 0 0 9rem; display: flex; flex-direction: column; gap: 0.2rem; padding: 0; overflow: hidden; font: inherit; text-align: left; border: 1px solid #ddd; border-radius: 0.5rem; background: #fff; cursor: pointer; }
+.suggestion:hover { border-color: #222; }
+.suggestion:focus-visible { outline: 2px solid #4a90d9; outline-offset: -2px; }
+.suggestion img, .suggestion-blank { width: 100%; height: 4.5rem; object-fit: cover; background: #eee; }
+.suggestion span { padding: 0 0.5rem; }
+.suggestion-name { font-weight: 600; font-size: 0.85rem; }
+.suggestion-place { font-size: 0.75rem; color: #666; }
+.suggestion-add { margin-top: auto; padding-bottom: 0.4rem !important; font-size: 0.8rem; color: #1a56a0; }
 .link-button { font: inherit; background: none; border: 0; color: #1a56a0; text-decoration: underline; cursor: pointer; padding: 0 0.25rem; }
-.trip-museum { border: 1px solid #ddd; border-radius: 0.4rem; padding: 0.75rem 1rem; margin-bottom: 1rem; }
-.trip-museum h3 { margin: 0 0 0.5rem; }
-.trip-museum h3 .link-button { font-size: 0.85rem; font-weight: 400; margin-left: 0.5rem; }
-.trip-exhibitions { margin-top: 0.5rem; }
-.trip-plan { margin: 0.5rem 0; }
-.trip-cost { font-weight: 700; margin-left: 0.5rem; }
-.trip-plan .info-list { margin: 0.25rem 0 0; }
-.trip-add { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin-top: 1rem; }
-.trip-add label { margin-bottom: 0; }
-.trip-grand { font-size: 1.6rem; font-weight: 700; margin: 0.25rem 0; }
-.pass-compare .best-option th, .pass-compare .best-option td { background: #eef7ee; }
+.trip-museum { border: 1px solid #ddd; border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+.trip-museum h4 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+.trip-museum-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; margin-bottom: 0.5rem; }
+.trip-museum-head h3 { margin: 0; }
+.trip-cost { margin-left: auto; font-weight: 700; font-size: 1.2rem; }
+.trip-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.trip-chip { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.65rem; border: 1px solid #ccc; border-radius: 1rem; font-size: 0.85rem; cursor: pointer; }
+.trip-chip:has(input:checked) { border-color: #222; background: #f4f4f4; }
+.day-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr)); gap: 0.35rem; }
+.day { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.35rem 0.4rem; border: 1px solid #ddd; border-radius: 0.4rem; text-align: center; font-size: 0.8rem; cursor: pointer; }
+.day:hover { border-color: #888; }
+.day.selected { border: 2px solid #222; padding: calc(0.35rem - 1px) calc(0.4rem - 1px); }
+.day.closed { color: #999; background: #f4f4f4; cursor: default; }
+.day:has(input:focus-visible) { outline: 2px solid #4a90d9; outline-offset: 2px; }
+.day-name { font-weight: 600; }
+.day-hours { font-size: 0.72rem; }
+.day-hours.longest { font-weight: 700; }
+.day-bar { position: relative; height: 4px; background: #eee; border-radius: 2px; }
+.day-bar i { position: absolute; top: 0; bottom: 0; background: #555; border-radius: 2px; }
+.day-price { font-size: 0.9rem; font-weight: 600; min-height: 1.2em; }
+.day-price.cheapest { color: #1c6b2a; background: #e3f3e5; border-radius: 0.25rem; }
+.day-hint { font-size: 0.68rem; color: #8a5a00; }
+.trip-chosen { margin: 0.6rem 0 0.25rem; }
+.trip-choice, .trip-others li { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.3rem 0; border-top: 1px solid #eee; }
+.trip-choice > span:not(.trip-price), .trip-others li > span:first-child { flex: 1; }
+.trip-choice small, .trip-others small { display: block; color: #666; }
+.trip-others { list-style: none; margin: 0; padding: 0; color: #555; }
+.trip-museum summary { cursor: pointer; padding: 0.3rem 0; }
+.trip-museum summary .link-button { font-size: 0.85rem; }
+.trip-holiday { padding: 0 0.4rem; border-radius: 0.25rem; background: #fff1cc; font-size: 0.85rem; }
+.tag { padding: 0 0.35rem; border-radius: 0.25rem; background: #e3f3e5; color: #1c6b2a; font-size: 0.75rem; font-style: normal; }
+.trip-price { font-weight: 600; white-space: nowrap; }
+.trip-day-title { margin: 0.75rem 0 0.25rem; font-size: 1rem; }
+.trip-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 1rem; background: #fff; border: 1px solid #222; border-radius: 0.5rem 0.5rem 0 0; }
+.trip-bar[hidden] { display: none; }
+.trip-itinerary tbody th { white-space: normal; }
+.trip-grand { font-size: 1.4rem; margin-left: 0.35rem; }
+.trip-updating { opacity: 0.6; }
+.day.in-pass { background: #eaf2fd; }
+.visit-time { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin: 0.5rem 0; }
+.visit-time label, .visit-length { display: grid; gap: 0.15rem; }
+.visit-time label > span, .visit-length > span:first-child { font-size: 0.8rem; font-weight: 600; }
+.trip .visit-time input, .trip .pass-start input { font: inherit; padding: 0.3rem 0.4rem; }
+.stepper { display: flex; gap: 0.2rem; }
+.stepper input { width: 4.5rem; }
+.stepper button { font: inherit; width: 2rem; border: 1px solid #ccc; border-radius: 0.3rem; background: #fff; cursor: pointer; }
+.visit-info { margin: 0.2rem 0; }
+.trip-day-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; margin-top: 0.75rem; }
+.trip-day-head h3 { margin: 0 auto 0 0; }
+.trip-when { width: 7rem; white-space: nowrap; font-weight: 600; }
+.pass-list { list-style: none; margin: 0; padding: 0; }
+.pass-list > li { border-top: 1px solid #eee; padding: 0.4rem 0.5rem; }
+.pass-list > li.best-option { background: #eef7ee; }
+.pass-list > li.trying { background: #eaf2fd; }
+.pass-pick { display: flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+.pass-pick > span:not(.trip-price) { flex: 1; }
+.pass-detail { margin-left: 1.6rem; font-size: 0.9rem; }
+.pass-detail p { margin: 0.15rem 0; }
+.pass-detail ul { margin: 0.15rem 0; padding-left: 1.1rem; color: #8a5a00; }
+.pass-detail .saves { color: #1c6b2a; }
+.pass-start { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }

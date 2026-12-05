@@ -172,7 +172,7 @@
 
   {% if not public %}
     <p class="profile-actions">
-      <a href="{{ url_for('museums.trip', **view.trip_params) }}">Plan a trip</a>
+      <a href="{{ url_for('museums.trip') }}">Plan a trip</a>
       {% if view.wishlist_trip_params %}
         · <a href="{{ url_for('museums.trip', **view.wishlist_trip_params) }}">Plan a trip with my wishlist</a>
       {% endif %}

@@ -1,335 +1,498 @@
-"""Trip planning: which tickets does each traveller need for the museums they picked?
+"""Trip planning: when should the user visit each museum, and with which ticket?
 
-The whole plan lives in the page address (nothing is stored), so a plan can be
-bookmarked or sent to someone. This module has no Flask in it:
+The traveller is always the logged-in user. Over the chosen date range every
+museum gets one row of days, each with its opening hours and the user's price,
+so long openings, late days and free days can be seen and compared. The plan
+lives in the page address; nothing is stored. No Flask in here:
 
-    parse_trip(args)      address -> TripInput        (what the user filled in)
-    serialize_trip(trip)  TripInput -> address        (for the add / remove buttons)
-    build_trip(...)       TripInput + database rows -> TripView   (what the page shows)
+    parse_trip(args, today)                   address -> TripInput
+    serialize_trip(trip)                      TripInput -> address
+    build_trip(trip, user, museums, passes)   -> TripView (what the page shows)
 
-How a museum is priced for one traveller
-    1. Keep the tickets that apply to this traveller on this date (see _usable):
-       age, student, residency, a pass they hold, the yearly period (summer /
-       winter), and "special access" rules (free on the first Sunday ...).
-       Month- or year-long tickets are left out: they are for repeat visitors.
-    2. The traveller chose which exhibitions to see. A ticket covers some of
-       them (its set in ticket_exhibition), so the cheapest way in can be one
-       ticket for everything or several separate ones. _cheapest_cover() finds
-       the cheapest combination.
+Tickets
+    Ruled out by who the user is (age on that day, student, residency): hidden.
+    Ruled out by a choice (another day, a pass): listed, but not selectable.
+    By default the cheapest combination covering the ticked exhibitions counts;
+    month- or year-long tickets are never picked automatically.
+
+Days
+    A museum without a chosen day gets the cheapest one with everything ticked
+    on: among equally good days, the first where the visit fits with the others.
+
+Times
+    Every visit has an entry and an exit inside the opening hours (visit_time.py).
+    Duration, in order of preference: what the user typed; otherwise the museum's
+    recommendation or the median of recorded visits, summed over the ticked
+    exhibitions, times a percentage. Those two settings can be set for the trip,
+    a day or one museum; the narrowest one set wins.
 
 Passes
-    A pass the traveller already holds works like any other condition: tickets
-    linked to it become available (free or discounted). For passes they could
-    buy, build_trip() re-prices the whole trip with that pass and shows it when
-    it is cheaper than buying tickets one by one.
+    The user is assumed to hold none. Each pass length is tried starting at every
+    visit: hour passes run exactly that many hours from an entry, day passes whole
+    calendar days. One pass can be tried on, which changes tiles and totals.
 
-What it does not know
-    Public holidays and movable holidays have no dates in the database, so
-    "free on public holidays" tickets and holiday closures are never applied.
-    Opening hours are only used to warn about explicit closures on the chosen date.
+Holidays
+    Opening hours, closures and tickets for holidays follow the museum's
+    country (see holidays.py).
 """
 
-import calendar
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Optional
 
-from .exhibitions import exhibition_sort_key, is_archived
-from .hours import closure_when, rule_text
+from ..countries import lives_in
+from .exhibitions import exhibition_sort_key, set_title
+from .holidays import public_holiday_name
+from .hours import DayOpening, opening_on, rule_text
 from .passes import _duration_key
+from .periods import age_on, in_period, matches_week_of_month, period_of, period_text
 from .tickets import (
     _audience_key, _duration_text, _is_rule, _money, _policy_label,
-    _ticket_policy, _time_window, _validity_key,
+    _ticket_policy, _time_window, _validity_key, audience_text,
 )
+from .visit_time import (
+    MAX_MINUTES, MAX_PERCENT, MIN_MINUTES, MIN_PERCENT, MODES,
+    Estimate, clock, estimate, fit, periods_of, suggest, visit_minutes,
+)
+from .visitor_info import duration_text
 
-MAX_TRAVELLERS = 8
 MAX_MUSEUMS = 12
+MAX_DAYS = 14
+
+# The part of the day the little opening-hours bars cover.
+BAR_FROM, BAR_TO = 8 * 60, 24 * 60
+
+# As an entry time: "only tickets that have no entry times".
+ANYTIME = -1
 
 
 # --- What the user filled in -------------------------------------------------
 
 @dataclass
-class Traveller:
-    age: Optional[int] = None
-    student: bool = False
-    country: str = ""         # a ticket's resident_country code, e.g. "PT"
-    municipality: str = ""    # a ticket's resident_municipality
-    passes: list[int] = field(default_factory=list)   # passes they already hold
+class TripInput:
+    start: date
+    end: date
+    museum_ids: list[int] = field(default_factory=list)
+    # Museum id -> the exhibitions left ticked. A museum is only here once its
+    # boxes have been submitted; until then every exhibition is ticked.
+    chosen: dict[int, list[int]] = field(default_factory=dict)
+    days: dict[int, date] = field(default_factory=dict)    # visit day the user picked; absent = best
+    picks: dict[int, int] = field(default_factory=dict)    # ticket the user picked; absent = cheapest
+    message: str = ""                                      # about the dates
+    # Visit length: for the whole trip, then per day and per museum overrides.
+    mode: str = "rec"                                      # "rec" or "med" (visit_time.MODES)
+    percent: int = 100
+    day_modes: dict[date, str] = field(default_factory=dict)
+    day_percents: dict[date, int] = field(default_factory=dict)
+    modes: dict[int, str] = field(default_factory=dict)
+    percents: dict[int, int] = field(default_factory=dict)
+    durations: dict[int, int] = field(default_factory=dict)     # minutes the user typed
+    entries: dict[int, int] = field(default_factory=dict)       # entry the user set, minutes after midnight
+    # The pass being tried on: (pass id, validity value, validity unit).
+    try_pass: Optional[tuple[int, int, str]] = None
+    try_start: Optional[datetime] = None                        # absent = the best start
+
+    @property
+    def dates(self) -> list[date]:
+        return [self.start + timedelta(days=i) for i in range((self.end - self.start).days + 1)]
 
 
 @dataclass
-class TripInput:
-    museum_ids: list[int] = field(default_factory=list)
-    day: Optional[date] = None
-    travellers: list[Traveller] = field(default_factory=lambda: [Traveller()])
-    # Museum id -> the exhibitions the user ticked. A museum is only here once the
-    # user has submitted a choice for it; until then the default applies.
-    chosen: dict[int, list[int]] = field(default_factory=dict)
-    bad_date: bool = False
+class Traveller:
+    """The user, as far as ticket conditions care."""
+    born: date
+    student: bool
+    country: str          # two-letter code
+    municipality: str
 
 
-def _int(raw, low: int, high: int) -> Optional[int]:
-    raw = (raw or "").strip()
-    if not raw.lstrip("-").isdigit():
+def _date(raw) -> Optional[date]:
+    try:
+        value = date.fromisoformat((raw or "").strip())
+    except ValueError:
         return None
-    value = int(raw)
-    return value if low <= value <= high else None
+    return value if 1900 <= value.year <= 2200 else None
 
 
-def parse_trip(args) -> TripInput:
+def _percent(raw) -> Optional[int]:
+    if not (raw or "").isdigit():
+        return None
+    return min(max(int(raw), MIN_PERCENT), MAX_PERCENT)
+
+
+def _time_of_day(raw) -> Optional[int]:
+    try:
+        value = time.fromisoformat((raw or "").strip())
+    except ValueError:
+        return None
+    return value.hour * 60 + value.minute
+
+
+def parse_trip(args, today: date) -> TripInput:
     """Read the plan from the query string (a werkzeug MultiDict). Bad values are ignored."""
-    museum_ids: list[int] = []
+    start = _date(args.get("from")) or today
+    end = _date(args.get("to"))
+    message = ""
+    if end is None:
+        end = start
+    elif end < start:
+        end = start
+    elif (end - start).days >= MAX_DAYS:
+        end = start + timedelta(days=MAX_DAYS - 1)
+        message = f"A trip can be up to {MAX_DAYS} days, so the last day was moved."
+    trip = TripInput(start, end, message=message)
+
     for raw in args.getlist("m"):
-        if raw.isdigit() and int(raw) not in museum_ids:
-            museum_ids.append(int(raw))
-    museum_ids = museum_ids[:MAX_MUSEUMS]
+        if raw.isdigit() and int(raw) not in trip.museum_ids:
+            trip.museum_ids.append(int(raw))
+    del trip.museum_ids[MAX_MUSEUMS:]
 
-    day, bad_date = None, False
-    raw_day = (args.get("date") or "").strip()
-    if raw_day:
-        try:
-            day = date.fromisoformat(raw_day)
-        except ValueError:
-            bad_date = True
-
-    count = _int(args.get("travellers"), 1, MAX_TRAVELLERS) or 1
-    travellers = []
-    for i in range(count):
-        travellers.append(Traveller(
-            age=_int(args.get(f"age_{i}"), 0, 120),
-            student=args.get(f"student_{i}") == "1",
-            country=(args.get(f"country_{i}") or "").strip(),
-            municipality=(args.get(f"muni_{i}") or "").strip(),
-            passes=[int(p) for p in args.getlist(f"passes_{i}") if p.isdigit()],
-        ))
-
-    chosen = {}
-    for mid in museum_ids:
+    for mid in trip.museum_ids:
         if args.get(f"exs_{mid}") == "1":
-            chosen[mid] = [int(x) for x in args.getlist(f"ex_{mid}") if x.isdigit()]
+            trip.chosen[mid] = [int(x) for x in args.getlist(f"ex_{mid}") if x.isdigit()]
+        day = _date(args.get(f"day_{mid}"))
+        if day and start <= day <= end:
+            trip.days[mid] = day
+        pick = args.get(f"pick_{mid}") or ""
+        if pick.isdigit():
+            trip.picks[mid] = int(pick)
+        if args.get(f"mode_{mid}") in MODES:
+            trip.modes[mid] = args[f"mode_{mid}"]
+        percent = _percent(args.get(f"pct_{mid}"))
+        if percent:
+            trip.percents[mid] = percent
+        duration = args.get(f"dur_{mid}") or ""
+        if duration.isdigit() and int(duration):
+            trip.durations[mid] = min(max(int(duration), MIN_MINUTES), MAX_MINUTES)
+        entry = _time_of_day(args.get(f"in_{mid}"))
+        if entry is not None:
+            trip.entries[mid] = entry
 
-    return TripInput(museum_ids, day, travellers, chosen, bad_date)
+    if args.get("mode") in MODES:
+        trip.mode = args["mode"]
+    trip.percent = _percent(args.get("pct")) or 100
+    for d in trip.dates:
+        if args.get(f"dmode_{d.isoformat()}") in MODES:
+            trip.day_modes[d] = args[f"dmode_{d.isoformat()}"]
+        percent = _percent(args.get(f"dpct_{d.isoformat()}"))
+        if percent:
+            trip.day_percents[d] = percent
+
+    parts = (args.get("try") or "").split(":")
+    if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+        trip.try_pass = (int(parts[0]), int(parts[1]), parts[2])
+        try:
+            trip.try_start = datetime.fromisoformat((args.get("trystart") or "").strip())
+        except ValueError:
+            pass
+        if trip.try_start and not (1900 <= trip.try_start.year <= 2200):
+            trip.try_start = None
+    return trip
 
 
 def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
     """The plan as query parameters, empty ones left out (for url_for)."""
-    params: dict[str, list[str]] = {}
+    params: dict[str, list[str]] = {"from": [trip.start.isoformat()], "to": [trip.end.isoformat()]}
     if trip.museum_ids:
         params["m"] = [str(i) for i in trip.museum_ids]
-    if trip.day:
-        params["date"] = [trip.day.isoformat()]
-    params["travellers"] = [str(len(trip.travellers))]
-    for i, t in enumerate(trip.travellers):
-        if t.age is not None:
-            params[f"age_{i}"] = [str(t.age)]
-        if t.student:
-            params[f"student_{i}"] = ["1"]
-        if t.country:
-            params[f"country_{i}"] = [t.country]
-        if t.municipality:
-            params[f"muni_{i}"] = [t.municipality]
-        if t.passes:
-            params[f"passes_{i}"] = [str(p) for p in t.passes]
     for mid in trip.museum_ids:
         if mid in trip.chosen:
             params[f"exs_{mid}"] = ["1"]
             if trip.chosen[mid]:
                 params[f"ex_{mid}"] = [str(e) for e in trip.chosen[mid]]
+        if mid in trip.days:
+            params[f"day_{mid}"] = [trip.days[mid].isoformat()]
+        if mid in trip.picks:
+            params[f"pick_{mid}"] = [str(trip.picks[mid])]
+        if mid in trip.modes:
+            params[f"mode_{mid}"] = [trip.modes[mid]]
+        if mid in trip.percents:
+            params[f"pct_{mid}"] = [str(trip.percents[mid])]
+        if mid in trip.durations:
+            params[f"dur_{mid}"] = [str(trip.durations[mid])]
+        if mid in trip.entries:
+            params[f"in_{mid}"] = [clock(trip.entries[mid])]
+    if trip.mode != "rec":
+        params["mode"] = [trip.mode]
+    if trip.percent != 100:
+        params["pct"] = [str(trip.percent)]
+    for d, mode in trip.day_modes.items():
+        params[f"dmode_{d.isoformat()}"] = [mode]
+    for d, percent in trip.day_percents.items():
+        params[f"dpct_{d.isoformat()}"] = [str(percent)]
+    if trip.try_pass:
+        params["try"] = [":".join(str(x) for x in trip.try_pass)]
+        if trip.try_start:
+            params["trystart"] = [trip.try_start.isoformat(timespec="minutes")]
     return params
 
 
-def apply_action(trip: TripInput, action: str, add_museum: Optional[int] = None) -> bool:
-    """Run an add / remove / update button. Returns True when `action` was one of them."""
+def apply_action(trip: TripInput, action: str) -> bool:
+    """Apply "add:<id>", "remove:<id>" or "update". Returns True when `action` was one of them."""
     if action == "update":
         return True
-    if action == "add":
-        if add_museum and add_museum not in trip.museum_ids and len(trip.museum_ids) < MAX_MUSEUMS:
-            trip.museum_ids.append(add_museum)
-        return True
-    if action.startswith("remove:"):
-        mid = _int(action.partition(":")[2], 0, 10**9)
-        if mid in trip.museum_ids:
-            trip.museum_ids.remove(mid)
-            trip.chosen.pop(mid, None)
-        return True
-    if action == "add_traveller":
-        if len(trip.travellers) < MAX_TRAVELLERS:
-            trip.travellers.append(Traveller())
-        return True
-    if action.startswith("remove_traveller:"):
-        i = _int(action.partition(":")[2], 0, MAX_TRAVELLERS)
-        if i is not None and i < len(trip.travellers) and len(trip.travellers) > 1:
-            del trip.travellers[i]
-        return True
-    return False
+    verb, _, raw = action.partition(":")
+    if verb not in ("add", "remove") or not raw.isdigit():
+        return False
+    mid = int(raw)
+    if verb == "add":
+        if mid not in trip.museum_ids and len(trip.museum_ids) < MAX_MUSEUMS:
+            trip.museum_ids.append(mid)
+    elif mid in trip.museum_ids:
+        trip.museum_ids.remove(mid)
+        for per_museum in (trip.chosen, trip.days, trip.picks, trip.modes,
+                           trip.percents, trip.durations, trip.entries):
+            per_museum.pop(mid, None)
+    return True
 
 
 # --- What the page receives ------------------------------------------------------
 
 @dataclass
-class TicketUse:
+class DayCell:
+    date: date
+    hours: str                  # "10:00–18:00", "Closed", "Hours unknown"
+    bars: list                  # (left %, width %) of each opening period
+    price: str                  # the cheapest way in that day, "" when closed
+    price_value: Optional[Decimal]
+    hint: str                   # "until 14:00", "partly closed", ...
+    closed: bool
+    missing: int                # ticked exhibitions that aren't on that day
+    holiday: str = ""           # the public holiday's name
+    selected: bool = False
+    cheapest: bool = False
+    longest: bool = False
+    in_pass: bool = False       # inside the window of the pass being tried
+
+
+@dataclass
+class HoursLine:
+    where: str                  # "" for the whole museum, else the spaces
+    text: str
+    last_entry: str
+    notes: str
+
+
+@dataclass
+class TicketOption:
+    ticket_id: int
     label: str
     price: str
-    covers: str          # the exhibitions this ticket gets them into
-    badge: str = ""      # "⏱️ Timed" when booking matters
-    pass_name: str = ""
-    when: str = ""       # for special access: "First Sunday of the month · until 14:00"
-    notes: str = ""
+    details: list[str]          # covers, audience, season, when, validity, booking
+    notes: str
+    reason: str = ""            # what to change to use it ("" = usable)
+    selected: bool = False
 
 
 @dataclass
-class MuseumPlan:
-    uses: list[TicketUse]
+class Plan:
+    uses: list                  # the Ticket rows that count
     cost: Decimal
     currency: str
-    cost_text: str
 
-
-@dataclass
-class PlanGroup:
-    """Travellers who end up with exactly the same tickets."""
-    who: str                       # "Traveller 1, 2"
-    plan: Optional[MuseumPlan]     # None: no ticket fits them
+    @property
+    def cost_text(self) -> str:
+        return _money(self.cost, self.currency)
 
 
 @dataclass
 class MuseumResult:
     museum: object
     choose: bool                                  # the museum sells separate tickets: let them choose
-    exhibitions: list[tuple[object, bool]]        # (exhibition, ticked), only used when choose
-    groups: list[PlanGroup]
-    closed_note: str = ""
+    exhibitions: list[tuple[object, bool]]        # (exhibition, ticked)
+    days: list[DayCell] = field(default_factory=list)
+    day: Optional[date] = None                    # the visit day in use
+    day_picked: bool = False                      # by the user, not automatically
+    hours: list[HoursLine] = field(default_factory=list)
+    options: list[TicketOption] = field(default_factory=list)
+    # Tickets that need another day: (what to change, tickets), one line each on the page.
+    other_groups: list[tuple[str, list[TicketOption]]] = field(default_factory=list)
+    cheapest: Optional[Plan] = None
+    cheapest_text: str = ""
+    picked: bool = False
+    plan: Optional[Plan] = None                   # what counts in the total
     notes: list[str] = field(default_factory=list)
+    cheapest_ticket: Optional[int] = None         # set when the cheapest way in is one listed ticket
+    current_text: str = ""                        # the ticket(s) that count
+    pass_lines: list[tuple[str, str, str]] = field(default_factory=list)   # (pass, its price, tickets here)
+    via_pass: str = ""                            # the tried pass, when it is what gets you in
+    # The visit's times. entry is None when there is no visit to time (closed, nothing ticked).
+    entry: Optional[int] = None
+    exit: Optional[int] = None
+    wanted_minutes: int = 0                       # what was asked, before opening hours cut it
+    estimate: Optional[Estimate] = None
+    mode: str = "rec"                             # the one in use
+    percent: int = 100
+    inherited_mode: str = "rec"                   # what the day or trip says
+    inherited_percent: int = 100
+    time_notes: list[str] = field(default_factory=list)
+    # Working data for the later steps.
+    current: list = field(default_factory=list)
+    selected: set = field(default_factory=set)
+    periods: list = field(default_factory=list)
+    equal_days: list = field(default_factory=list)     # days as good as the best one, earliest first
+
+    @property
+    def entry_text(self) -> str:
+        return "" if self.entry is None else clock(self.entry)
+
+    @property
+    def exit_text(self) -> str:
+        return "" if self.exit is None else clock(self.exit)
+
+    @property
+    def minutes(self) -> int:
+        return 0 if self.entry is None else self.exit - self.entry
+
+    @property
+    def length_text(self) -> str:
+        return duration_text(self.minutes)
 
 
 @dataclass
 class PassOption:
-    """One way of doing the trip with a pass, for the comparison table."""
     pass_id: int
+    key: str                    # "<pass id>:<value>:<unit>", for the "try" setting
     name: str
-    length: str                 # "24 hours"
-    total: str                  # the whole trip when everyone who can buys this pass
-    total_value: Decimal        # the same, for sorting
-    difference: Decimal         # total - tickets only: negative saves money
-    difference_text: str        # "saves €12.00" / "costs €5.00 more" / "same price"
-    buyers: str                 # "2 of 3 travellers"
-    museums: int                # museums where the pass gets someone in
-    museums_total: int          # museums in the plan
+    length: str                 # "48 hours"
+    pass_price: str
+    when: str                   # the window it was worked out for
+    total: str                  # pass plus the tickets still needed
+    total_value: Decimal
+    difference: Decimal         # total - no pass: negative saves money
+    difference_text: str
+    covered: list[str]          # visits inside the window
+    accepted: int               # museums of the trip that take this pass at all
+    outside: list[str]          # why the others aren't covered, and what would change that
+    not_accepted: list[str]
+    trying: bool = False
+
+
+@dataclass
+class Trial:
+    """The pass being tried on."""
+    name: str
+    length: str
+    price: str
+    start: datetime
+    when: str
+    by_hour: bool               # the start has a time, not only a date
+
+
+@dataclass
+class Visit:
+    museum_id: int
+    name: str
+    entry: str                  # "" when there is no timed visit
+    exit: str
+    hours: str
+    price: str
+    via_pass: str
+
+
+@dataclass
+class TripDay:
+    date: date
+    visits: list[Visit]
+    mode: str                   # the day's own setting, "" = the trip's
+    percent: Optional[int]
 
 
 @dataclass
 class TripView:
-    travellers: list[str]
     museums: list[MuseumResult]
-    traveller_totals: list[str]
-    group_total: str
+    total: str
+    total_value: Decimal
+    itinerary: list[TripDay]
+    unpriced: list[str] = field(default_factory=list)
     pass_options: list[PassOption] = field(default_factory=list)
-    tickets_only_value: Decimal = Decimal(0)   # the comparison's baseline
-    hints: list[str] = field(default_factory=list)
+    trial: Optional[Trial] = None
+
+    @property
+    def best_pass(self) -> Optional[PassOption]:
+        if self.pass_options and self.pass_options[0].difference < 0:
+            return self.pass_options[0]
+        return None
 
 
-# --- Who a ticket is for ---------------------------------------------------------
+# --- Who and when a ticket is for ------------------------------------------------
 
 def _fold(text) -> str:
     text = unicodedata.normalize("NFKD", text or "")
     return "".join(c for c in text if not unicodedata.combining(c)).casefold().strip()
 
 
-def _eligible(c, tr: Traveller) -> bool:
-    """Do a Ticket's / PassPrice's audience conditions fit this traveller?
-
-    A condition the traveller hasn't given an answer for (no age, no residency)
-    cannot be met, so those tickets stay hidden until they fill it in.
-    """
-    if c.is_student and not tr.student:
-        return False
-    if c.resident_country and _fold(c.resident_country) != _fold(tr.country):
-        return False
+def _eligible(c, tr: Traveller, d: date) -> bool:
+    """Do a Ticket's / PassPrice's audience conditions fit the user on this date?"""
     if c.resident_municipality and _fold(c.resident_municipality) != _fold(tr.municipality):
         return False
-    if c.min_age is not None or c.max_age is not None:
-        if tr.age is None:
-            return False
-        if c.min_age is not None and tr.age < c.min_age:
-            return False
-        if c.max_age is not None and tr.age > c.max_age:
-            return False
-    return True
+    if c.resident_country and not lives_in(c.resident_country, tr.country):
+        return False
+    if c.is_student and not tr.student:
+        return False
+    age = age_on(tr.born, d)
+    return (c.min_age is None or age >= c.min_age) and (c.max_age is None or age <= c.max_age)
 
 
-def _in_period(c, d: date) -> bool:
-    """Is d inside the row's yearly period? (No period = always.)"""
-    if c.month_from is None:
-        return True
-    return (c.month_from, c.day_from or 1) <= (d.month, d.day) <= (c.month_to, c.day_to or 31)
-
-
-def _nth_weekday(d: date) -> tuple[int, bool]:
-    """(which one of its weekday in the month, is it the last one)."""
-    return (d.day - 1) // 7 + 1, d.day + 7 > calendar.monthrange(d.year, d.month)[1]
-
-
-def _rule_matches(t, d: date) -> bool:
-    """A special-access rule (free on Sundays, first Monday ...) on date d.
-
-    Public-holiday rules can't be checked (the database has no holiday dates),
-    so they never match.
-    """
-    if t.holidays:
+def _valid_on(t, d: date, country: Optional[str]) -> bool:
+    """Season and special-access rule; `country` is the museum's code (for holidays)."""
+    if not in_period(t, d):
+        return False
+    if t.holidays and not public_holiday_name(country, d):
         return False
     if t.weekday is not None and d.weekday() != t.weekday:
         return False
-    if t.week_of_month is not None:
-        nth, is_last = _nth_weekday(d)
-        if not (t.week_of_month == nth or (t.week_of_month == -1 and is_last)):
-            return False
+    if not matches_week_of_month(t.week_of_month, d):
+        return False
     if t.month is not None and (d.month != t.month or (t.day is not None and d.day != t.day)):
         return False
     return True
 
 
-def _usable(t, tr: Traveller, held: set, d: Optional[date]) -> bool:
-    if _validity_key(t)[0] != "daily":
-        return False                      # month / year tickets: not for a trip
-    if t.pass_id and t.pass_id not in held:
-        return False
-    if not _eligible(t, tr):
-        return False
-    if _is_rule(t):
-        if d is None or not _rule_matches(t, d):
-            return False
-    if d is not None and not _in_period(t, d):
-        return False
-    return True
+def _time_ok(t, at: Optional[int]) -> bool:
+    """Can someone entering at `at` use this ticket? None = don't look at times."""
+    if at is None:
+        return True
+    if at == ANYTIME:
+        return not (t.start_time or t.end_time)
+    return ((t.start_time is None or at >= _minutes(t.start_time))
+            and (t.end_time is None or at <= _minutes(t.end_time)))
 
 
-# --- Pricing one museum for one traveller --------------------------------------------
+def _runs_on(exhibition, d: date) -> bool:
+    return ((exhibition.start_date is None or exhibition.start_date <= d)
+            and (exhibition.end_date is None or exhibition.end_date >= d))
 
-def _candidates(museum, current_ids: set, tr: Traveller, held: set, d: Optional[date]):
-    """(ticket, its current exhibition ids, seasonal flag) for what this traveller could buy.
 
-    A seasonal ticket beats a year-round one for the same audience and
-    exhibitions. With no date, a seasonal ticket's season is unknown, so the
-    most expensive variant is kept (a safe estimate) and the plan says so.
+def _short_date(d: date) -> str:
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+# --- The cheapest way in ----------------------------------------------------------
+
+def _candidates(museum, on_ids: set, tr: Traveller, held: Optional[int], d: date,
+                at: Optional[int] = None) -> list:
+    """(ticket, exhibition ids) the user could buy for date d, `held` being a pass id.
+
+    A seasonal ticket beats a year-round one for the same audience and exhibitions.
     """
+    country = museum.country
     groups: dict[tuple, list] = {}
     for t in museum.tickets:
-        ids = frozenset(e.id for e in t.exhibitions if e.id in current_ids)
-        if ids and _usable(t, tr, held, d):
-            groups.setdefault((_audience_key(t), ids, bool(_is_rule(t)), t.label if _is_rule(t) else ""), []).append(t)
+        ids = frozenset(e.id for e in t.exhibitions if e.id in on_ids)
+        if (not ids or _validity_key(t)[0] != "daily" or (t.pass_id and t.pass_id != held)
+                or not _eligible(t, tr, d) or not _valid_on(t, d, country) or not _time_ok(t, at)):
+            continue
+        groups.setdefault((_audience_key(t), ids, bool(_is_rule(t)), t.label if _is_rule(t) else ""), []).append(t)
 
-    result, seasonal_unknown = [], False
+    result = []
     for (_, ids, _, _), tickets in groups.items():
-        if d is None:
-            if len({t.price for t in tickets}) > 1:
-                seasonal_unknown = True
-            tickets = [max(tickets, key=lambda t: t.price)]
-        elif any(t.month_from is not None for t in tickets):
+        if any(t.month_from is not None for t in tickets):
             tickets = [t for t in tickets if t.month_from is not None]
         result.extend((t, ids) for t in tickets)
-    return result, seasonal_unknown
+    return result
 
 
 def _cheapest_cover(options: list, wanted: int):
@@ -345,106 +508,233 @@ def _cheapest_cover(options: list, wanted: int):
             new = have | mask
             if new == have:
                 continue
-            candidate = (cost + t.price, count + 1, used + [(t, mask)])
+            candidate = (cost + t.price, count + 1, used + [t])
             if new not in states or candidate[:2] < states[new][:2]:
                 states[new] = candidate
     found = states.get(wanted)
     return found[2] if found else None
 
 
-def _plan_museum(museum, current: list, selected_ids: set, tr: Traveller, held: set, d: Optional[date]) -> tuple[Optional[MuseumPlan], bool]:
-    selected = [e for e in current if e.id in selected_ids]
-    if not selected:
-        return None, False
-    bit = {e.id: 1 << i for i, e in enumerate(selected)}
-    wanted = (1 << len(selected)) - 1
+def _plan_of(tickets: list) -> Plan:
+    return Plan(tickets, sum((t.price for t in tickets), Decimal(0)), tickets[0].currency)
 
-    candidates, seasonal_unknown = _candidates(museum, {e.id for e in current}, tr, held, d)
+
+def _cheapest_plan(museum, current: list, selected: set, tr: Traveller,
+                   held: Optional[int], d: date, at: Optional[int] = None) -> Optional[Plan]:
+    """Cheapest tickets for the ticked exhibitions that are on that day, or None."""
+    on_ids = {e.id for e in current if _runs_on(e, d)}
+    wanted_ids = [e.id for e in current if e.id in selected and e.id in on_ids]
+    if not wanted_ids:
+        return None
+    bit = {eid: 1 << i for i, eid in enumerate(wanted_ids)}
     options = []
-    for t, ids in candidates:
+    for t, ids in _candidates(museum, on_ids, tr, held, d, at):
         mask = sum(bit[i] for i in ids if i in bit)
         if mask:
             options.append((t, mask))
-    cover = _cheapest_cover(options, wanted)
-    if cover is None:
-        return None, seasonal_unknown
-
-    uses, total = [], Decimal(0)
-    currency = cover[0][0].currency if cover else "EUR"
-    for t, mask in cover:
-        names = [e.name for e in selected if bit[e.id] & mask]
-        covers = "All exhibitions" if len(names) == len(current) and len(current) > 1 else " + ".join(names)
-        policy = _ticket_policy(t)
-        uses.append(TicketUse(
-            label=t.label,
-            price="Included in pass" if t.pass_id and t.price == 0 else ("Free" if t.price == 0 else _money(t.price, t.currency)),
-            covers=covers,
-            badge=_policy_label(policy) if policy != "anytime" else "",
-            pass_name=t.museum_pass.name if t.pass_id and t.museum_pass else "",
-            when=" · ".join(p for p in (rule_text(t) if _is_rule(t) else "", _time_window(t) if _is_rule(t) else "") if p),
-            notes=t.notes or "",
-        ))
-        total += t.price
-    return MuseumPlan(uses, total, currency, _money(total, currency)), seasonal_unknown
+    cover = _cheapest_cover(options, (1 << len(wanted_ids)) - 1)
+    return _plan_of(cover) if cover else None
 
 
-# --- Closed days ---------------------------------------------------------------------
+# --- Opening hours of what was ticked ---------------------------------------------
 
-def _closed_note(museum, d: Optional[date], selected_ids: set) -> str:
-    """Warn when the museum (or a chosen space) is explicitly closed on date d.
-
-    Same precedence as the museum page: a matching closed row wins. Holiday
-    closures can't be checked, and "no row for that day" means unknown, not closed.
-    """
-    if d is None:
-        return ""
-    notes = []
+def _hours_on(museum, current: list, wanted: set, d: date) -> list[tuple[str, DayOpening]]:
+    """(spaces, opening) for the wanted exhibitions: a space with its own hours
+    uses those, the rest share the museum's ("" as the name)."""
+    country = museum.country
+    museum_rows = [h for h in museum.opening_hours if not h.exhibitions]
+    own: dict[int, list] = {}
     for h in museum.opening_hours:
-        if not h.is_closed or h.holidays or getattr(h, "movable_holiday", None):
-            continue
-        if not _in_period(h, d):
-            continue
-        if h.month is not None:
-            if (d.month, d.day) != (h.month, h.day):
-                continue
-        elif h.weekday is not None:
-            if d.weekday() != h.weekday:
-                continue
-            if h.week_of_month is not None:
-                nth, is_last = _nth_weekday(d)
-                if not (h.week_of_month == nth or (h.week_of_month == -1 and is_last)):
-                    continue
-        elif h.month_from is None:
-            continue
-        linked = [e for e in h.exhibitions if e.id in selected_ids]
-        if h.exhibitions and not linked:
-            continue                       # another space's closure
-        where = f"{' + '.join(e.name for e in linked)}: " if linked else ""
-        notes.append(f"{where}closed on {d:%A %d %B %Y} ({closure_when(h)})")
-    if not notes:
+        for e in h.exhibitions:
+            own.setdefault(e.id, []).append(h)
+
+    groups: dict[tuple, tuple[list, list]] = {}      # row ids -> (rows, exhibitions)
+    for e in current:
+        if e.id in wanted:
+            rows = own.get(e.id) or museum_rows
+            groups.setdefault(tuple(h.id for h in rows), (rows, []))[1].append(e)
+
+    result = []
+    for rows, exhibitions in groups.values():
+        name = ""
+        if any(e.id in own for e in exhibitions):
+            name = " + ".join(e.name for e in exhibitions)
+        result.append((name, opening_on(rows, d, country)))
+    result.sort(key=lambda pair: pair[0] != "")     # the museum's own first
+    return result or [("", opening_on(museum_rows, d, country))]
+
+
+def _minutes(t: time) -> int:
+    return t.hour * 60 + t.minute
+
+
+def _bars(opening: DayOpening) -> list:
+    if opening.state != "open":
+        return []
+    bars = []
+    for h in opening.rows:
+        left = max(_minutes(h.start_time), BAR_FROM)
+        right = min(_minutes(h.end_time), BAR_TO)
+        if right > left:
+            bars.append((round((left - BAR_FROM) * 100 / (BAR_TO - BAR_FROM), 1),
+                         round((right - left) * 100 / (BAR_TO - BAR_FROM), 1)))
+    return bars
+
+
+def _open_minutes(opening: DayOpening) -> int:
+    if opening.state != "open":
+        return 0
+    return sum(_minutes(h.end_time) - _minutes(h.start_time) for h in opening.rows)
+
+
+def _opening_of_day(museum, current: list, selected: set, d: date) -> tuple[list, DayOpening, bool]:
+    """(hours per space, the opening that stands for the museum, is it all closed)."""
+    wanted = {e.id for e in current if e.id in selected and _runs_on(e, d)}
+    hours = _hours_on(museum, current, wanted, d)
+    main = hours[0][1]
+    closed = all(o.state == "closed" for _, o in hours)
+    if not closed and main.state == "closed":
+        main = next(o for _, o in hours if o.state != "closed")
+    return hours, main, closed
+
+
+def _price_text(plan: Optional[Plan], closed: bool) -> str:
+    if plan:
+        return "Free" if plan.cost == 0 else plan.cost_text
+    return "" if closed else "—"
+
+
+def _day_cell(museum, current: list, selected: set, tr: Traveller, d: date) -> DayCell:
+    """One day tile. Its price is the best of that day, whatever time that takes."""
+    wanted = {e.id for e in current if e.id in selected and _runs_on(e, d)}
+    hours, main, closed = _opening_of_day(museum, current, selected, d)
+    plan = None if closed else _cheapest_plan(museum, current, selected, tr, None, d)
+
+    hint = []
+    if not closed and any(o.state == "closed" for _, o in hours):
+        hint.append("partly closed")
+    if plan:
+        hint.extend(dict.fromkeys(_time_window(t) for t in plan.uses if _time_window(t)))
+    missing = len(selected) - len(wanted)
+    if missing:
+        hint.append("not everything on")
+
+    return DayCell(
+        date=d, hours="Closed" if closed else main.text, bars=[] if closed else _bars(main),
+        price=_price_text(plan, closed), price_value=plan.cost if plan else None, hint=" · ".join(hint),
+        closed=closed, missing=missing,
+        holiday=public_holiday_name(museum.country, d),
+    )
+
+
+def _hours_lines(hours: list) -> list[HoursLine]:
+    lines = []
+    for where, opening in hours:
+        entries = [h.last_entry for h in opening.rows if opening.state == "open" and h.last_entry]
+        notes = [p for h in opening.rows for p in (h.label, h.notes) if p]
+        lines.append(HoursLine(
+            where=where, text=opening.text,
+            last_entry=f"{max(entries):%H:%M}" if entries else "",
+            notes="\n".join(dict.fromkeys(notes)),
+        ))
+    return lines
+
+
+# --- The ticket list of one day -----------------------------------------------------
+
+def _pass_price_text(museum_pass, tr: Traveller, d: date) -> str:
+    fitting = [p for p in museum_pass.prices if _eligible(p, tr, d)]
+    if not fitting:
         return ""
-    text = "; ".join(dict.fromkeys(notes))
-    return text[0].upper() + text[1:]
+    cheapest = min(fitting, key=lambda p: p.price)
+    return f"the pass costs from {_money(cheapest.price, cheapest.currency)}"
+
+
+def _option(t, ids: set, current: list) -> TicketOption:
+    details = [set_title(frozenset(ids), current)]
+    audience = "" if t.pass_id else audience_text(t)
+    if audience and audience not in (t.label, "Full price"):
+        details.append(audience)
+    season = period_text(*period_of(t))
+    if season:
+        details.append(season)
+    if _is_rule(t):
+        details.extend(p for p in (rule_text(t), _time_window(t)) if p)
+    kind = _validity_key(t)
+    if kind[0] == "period":
+        details.append(f"valid {_duration_text(kind[1], kind[2])}")
+    if _ticket_policy(t) != "anytime":
+        details.append(_policy_label(_ticket_policy(t)))
+    if t.price == 0:
+        price = "Included" if t.pass_id else "Free"
+    else:
+        price = _money(t.price, t.currency)
+    return TicketOption(t.id, t.label, price, details, t.notes or "")
+
+
+def _reason(t, ids: set, current: list, tr: Traveller, d: date, dates: list, country: Optional[str],
+            at: Optional[int]) -> str:
+    """What the user would have to change to use this ticket on date d ("" = nothing)."""
+    reasons = []
+    if t.pass_id and t.museum_pass:
+        price = _pass_price_text(t.museum_pass, tr, d)
+        reasons.append(f"Needs {t.museum_pass.name}" + (f" ({price})" if price else ""))
+    on_that_day = any(e.id in ids and _runs_on(e, d) for e in current)
+    if not (on_that_day and _valid_on(t, d, country) and _eligible(t, tr, d)):
+        other = [x for x in dates
+                 if _valid_on(t, x, country) and _eligible(t, tr, x) and any(e.id in ids and _runs_on(e, x) for e in current)]
+        if other:
+            shown = ", ".join(_short_date(x) for x in other[:3])
+            reasons.append(f"Choose {shown}" + (" …" if len(other) > 3 else ""))
+        else:
+            return "Public holidays only" if t.holidays else "Not during your dates"
+    if not _time_ok(t, at):
+        reasons.append(f"Arrive {_time_window(t)}")
+    return " · ".join(reasons)
+
+
+def _list_tickets(result: MuseumResult, tr: Traveller, dates: list, pick: Optional[int]):
+    """Fill the two ticket lists for result.day. Returns the picked (ticket, ids) or None."""
+    d, current = result.day, result.current
+    country = result.museum.country
+    current_ids = {e.id for e in current}
+    picked = None
+    with_pass: dict[str, tuple] = {}       # pass name -> (pass, "label price" texts)
+    others: dict[str, list] = {}           # what to change -> tickets
+    for t in sorted(result.museum.tickets, key=lambda t: (-t.price, t.label, t.month_from or 0)):
+        ids = {e.id for e in t.exhibitions} & current_ids
+        # Ruled out by who they are, on every day of the trip: not listed at all.
+        if not ids or not any(_eligible(t, tr, x) for x in dates):
+            continue
+        option = _option(t, ids, current)
+        option.reason = _reason(t, ids, current, tr, d, dates, country, result.entry)
+        if (t.pass_id and t.museum_pass and _valid_on(t, d, country) and _eligible(t, tr, d)
+                and any(e.id in ids and _runs_on(e, d) for e in current)):
+            _, texts = with_pass.setdefault(t.museum_pass.name, (t.museum_pass, []))
+            label = t.label.replace(t.museum_pass.name, "").strip(" -–") or "Entry"
+            texts.append(f"{label} {option.price.lower() if t.price == 0 else option.price}")
+            continue
+        if option.reason == "Not during your dates":
+            # Another season: say which one. The pass versions would only repeat the list.
+            if not t.pass_id:
+                season = period_text(*period_of(t))
+                others.setdefault(f"Only {season}" if season else option.reason, []).append(option)
+            continue
+        if option.reason:
+            others.setdefault(option.reason, []).append(option)
+            continue
+        result.options.append(option)
+        if pick == t.id:
+            option.selected = True
+            picked = (t, ids)
+    result.pass_lines = [(name, _pass_price_text(mp, tr, d), ", ".join(dict.fromkeys(texts)))
+                         for name, (mp, texts) in sorted(with_pass.items())]
+    # Things that can be changed from here (days) before things that can't.
+    result.other_groups = sorted(others.items(), key=lambda g: (not g[0].startswith("Choose"), g[0]))
+    return picked
 
 
 # --- Putting it together ----------------------------------------------------------------
-
-def _totals_text(totals: dict) -> str:
-    return " + ".join(_money(v, c) for c, v in sorted(totals.items())) or "—"
-
-
-def _add(totals: dict, currency: str, amount: Decimal) -> None:
-    totals[currency] = totals.get(currency, Decimal(0)) + amount
-
-
-def _traveller_name(i: int, tr: Traveller) -> str:
-    return f"Traveller {i + 1}" + (f" (age {tr.age})" if tr.age is not None else "")
-
-
-def _default_selection(current: list) -> set:
-    permanent = {e.id for e in current if e.is_permanent}
-    return permanent or {e.id for e in current}
-
 
 def _needs_choice(museum, current: list) -> bool:
     """Separate tickets exist for different exhibitions: the visitor has to decide."""
@@ -457,160 +747,506 @@ def _needs_choice(museum, current: list) -> bool:
     return len(sets) > 1
 
 
-def _plan_all(trip, museums, selections, held_extra: Optional[int] = None):
-    """plans[museum index][traveller index] -> MuseumPlan | None."""
-    plans = []
-    for museum, (current, selected) in zip(museums, selections):
-        row = []
-        for tr in trip.travellers:
-            held = set(tr.passes) | ({held_extra} if held_extra else set())
-            row.append(_plan_museum(museum, current, selected, tr, held, trip.day)[0])
-        plans.append(row)
-    return plans
+def _draft(trip: TripInput, tr: Traveller, museum, medians: dict) -> MuseumResult:
+    """First step: what is ticked, the day tiles and the best visit day."""
+    dates = trip.dates
+    current = sorted((e for e in museum.exhibitions if any(_runs_on(e, d) for d in dates)), key=exhibition_sort_key)
+    current_ids = {e.id for e in current}
+    choose = _needs_choice(museum, current)
+    selected = set(current_ids)
+    if choose and museum.id in trip.chosen:
+        selected &= set(trip.chosen[museum.id])
+    result = MuseumResult(museum, choose, [(e, e.id in selected) for e in current],
+                          current=current, selected=selected)
+    for d in dates:
+        result.days.append(_day_cell(museum, current, selected, tr, d))
+
+    # The best day: open, everything ticked on, then cheapest, then earliest.
+    def rank(c):
+        return c.closed, c.missing, c.price_value is None, c.price_value or 0
+
+    best = min(result.days, key=lambda c: (rank(c), c.date))
+    result.equal_days = [c.date for c in result.days if rank(c) == rank(best)]
+    result.day_picked = museum.id in trip.days
+    _set_day(result, trip, medians, trip.days.get(museum.id, best.date))
+    return result
 
 
-def build_trip(trip: TripInput, museums: list, passes: list, today: date) -> TripView:
-    """`museums` are the Museum objects for trip.museum_ids (in that order) with their
-    tickets, ticket exhibitions, exhibitions and opening hours loaded; `passes` is every
-    MuseumPass with its prices loaded."""
-    selections, results, hints = [], [], []
+def _set_day(result: MuseumResult, trip: TripInput, medians: dict, d: date) -> None:
+    """Everything about a visit that depends on its day."""
+    museum, current, selected = result.museum, result.current, result.selected
+    result.day = d
+    for cell in result.days:
+        cell.selected = cell.date == d
+    result.estimate, result.wanted_minutes, result.periods = None, 0, []
 
-    for museum in museums:
-        current = sorted((e for e in museum.exhibitions if not is_archived(e, today)), key=exhibition_sort_key)
-        choose = _needs_choice(museum, current)
-        if not choose:
-            selected = {e.id for e in current}
-        elif museum.id in trip.chosen:
-            selected = {i for i in trip.chosen[museum.id] if i in {e.id for e in current}}
+    on_that_day = [e for e in current if e.id in selected and _runs_on(e, d)]
+    hours, main, closed = _opening_of_day(museum, current, selected, d)
+    result.hours = _hours_lines(hours)
+    result.inherited_mode = trip.day_modes.get(result.day, trip.mode)
+    result.inherited_percent = trip.day_percents.get(result.day, trip.percent)
+    result.mode = trip.modes.get(museum.id, result.inherited_mode)
+    result.percent = trip.percents.get(museum.id, result.inherited_percent)
+    if on_that_day:
+        result.estimate = estimate(on_that_day, medians)
+        result.wanted_minutes = (trip.durations.get(museum.id)
+                                 or visit_minutes(result.estimate, result.mode, result.percent))
+    if on_that_day and not closed:
+        result.periods = periods_of(main)
+
+
+def _entry_window(result: MuseumResult, trip: TripInput, tr: Traveller) -> tuple:
+    """(from, until) the entry has to be in for the picked or the cheaper ticket."""
+    museum, d = result.museum, result.day
+    pick = trip.picks.get(museum.id)
+    tickets = [t for t in museum.tickets if t.id == pick and _valid_on(t, d, museum.country)]
+    if not tickets:
+        best = _cheapest_plan(museum, result.current, result.selected, tr, None, d)
+        anytime = _cheapest_plan(museum, result.current, result.selected, tr, None, d, ANYTIME)
+        if best and (anytime is None or best.cost < anytime.cost):
+            tickets = best.uses
+    lows = [_minutes(t.start_time) for t in tickets if t.start_time]
+    highs = [_minutes(t.end_time) for t in tickets if t.end_time]
+    return (max(lows, default=None), min(highs, default=None))
+
+
+def _place(result: MuseumResult, slot) -> None:
+    result.entry, result.exit = slot.entry, slot.exit
+    result.time_notes.extend(slot.notes)
+
+
+def _is_visit(result: MuseumResult) -> bool:
+    return result.estimate is not None and not next(c.closed for c in result.days if c.selected)
+
+
+def _place_day(visits: list, trip: TripInput, tr: Traveller) -> bool:
+    """Entry and exit for the visits of one day. The user's own entries go first;
+    the rest fill the gaps, earliest closing first. True when they all fit."""
+    for r in visits:
+        r.entry, r.exit, r.time_notes = None, None, []
+    busy = []
+    for r in visits:
+        if r.museum.id in trip.entries:
+            _place(r, fit(r.periods, trip.entries[r.museum.id], r.wanted_minutes))
+            busy.append((r.entry, r.exit))
+    free = [r for r in visits if r.entry is None]
+    free.sort(key=lambda r: (r.periods[-1][1], r.periods[0][0]) if r.periods else (24 * 60, 0))
+    for r in free:
+        _place(r, suggest(r.periods, r.wanted_minutes, busy, _entry_window(r, trip, tr)))
+        busy.append((r.entry, r.exit))
+
+    fits = not any(r.time_notes for r in free)
+    for r in visits:
+        clashes = [o.museum.name for o in visits
+                   if o is not r and r.entry < o.exit and o.entry < r.exit]
+        if clashes:
+            fits = False
+            r.time_notes.append(f"Overlaps with {', '.join(clashes)}.")
+    return fits
+
+
+def _schedule(trip: TripInput, tr: Traveller, results: list, medians: dict) -> None:
+    """Second step: a day for the museums that have none chosen, then entry and
+    exit for every visit."""
+    by_day: dict[date, list] = {}
+    for r in results:
+        if r.day_picked and _is_visit(r):
+            by_day.setdefault(r.day, []).append(r)
+
+    # The museums with the fewest equally good days are placed first.
+    for r in sorted((r for r in results if not r.day_picked), key=lambda r: len(r.equal_days)):
+        for d in r.equal_days:
+            _set_day(r, trip, medians, d)
+            if not _is_visit(r) or _place_day(by_day.get(d, []) + [r], trip, tr):
+                break
+        else:                                  # no day has room: the earliest
+            _set_day(r, trip, medians, r.equal_days[0])
+        if _is_visit(r):
+            by_day.setdefault(r.day, []).append(r)
+
+    for visits in by_day.values():
+        _place_day(visits, trip, tr)
+
+
+def _space_notes(result: MuseumResult) -> None:
+    """Spaces with their own hours that the visit doesn't fit in."""
+    hours = _opening_of_day(result.museum, result.current, result.selected, result.day)[0]
+    for where, opening in hours:
+        periods = periods_of(opening)
+        if where and periods and not any(o <= result.entry <= latest and result.exit <= c
+                                         for o, c, latest in periods):
+            result.time_notes.append(f"{where} is open {opening.text}: check your times.")
+
+
+def _finish(result: MuseumResult, trip: TripInput, tr: Traveller) -> None:
+    """Third step: the tickets for the day and time the visit ended up at."""
+    museum, current, selected = result.museum, result.current, result.selected
+    chosen_cell = next(c for c in result.days if c.selected)
+    open_days = [c for c in result.days if not c.closed]
+
+    if not chosen_cell.closed:
+        result.cheapest = _cheapest_plan(museum, current, selected, tr, None, result.day, result.entry)
+        any_time = _cheapest_plan(museum, current, selected, tr, None, result.day)
+        # The tile shows what this entry time costs.
+        chosen_cell.price = _price_text(result.cheapest, False)
+        chosen_cell.price_value = result.cheapest.cost if result.cheapest else None
+        if any_time and (result.cheapest is None or any_time.cost < result.cheapest.cost):
+            windows = ", ".join(dict.fromkeys(_time_window(t) for t in any_time.uses if _time_window(t)))
+            price = "free" if any_time.cost == 0 else any_time.cost_text
+            result.time_notes.append(f"Arrive {windows} and it's {price}.")
+    if result.cheapest:
+        result.cheapest_text = " + ".join(t.label for t in result.cheapest.uses)
+    if result.entry is not None:
+        _space_notes(result)
+
+    picked = _list_tickets(result, tr, trip.dates, trip.picks.get(museum.id))
+    if museum.id in trip.picks and picked is None:
+        del trip.picks[museum.id]
+        result.notes.append("The ticket you chose isn't valid at this day and time, so the cheapest is used.")
+
+    if picked and not chosen_cell.closed:
+        ticket, ids = picked
+        result.picked = True
+        result.plan = _plan_of([ticket])
+        missing = [e.name for e in current if e.id in selected - ids]
+        if missing:
+            result.notes.append(f"This ticket doesn't include: {', '.join(missing)}.")
+    else:
+        result.plan = result.cheapest
+
+    if (result.cheapest and len(result.cheapest.uses) == 1
+            and any(o.ticket_id == result.cheapest.uses[0].id for o in result.options)):
+        result.cheapest_ticket = result.cheapest.uses[0].id
+    result.current_text = " + ".join(t.label for t in result.plan.uses) if result.plan else "none"
+
+    not_on = [e.name for e in current if e.id in selected and not _runs_on(e, result.day)]
+    if not_on:
+        result.notes.append(f"Not on that day: {', '.join(not_on)}.")
+    if chosen_cell.closed:
+        result.notes.append("Closed on the chosen day." if open_days else "Closed on all your dates.")
+    elif not current:
+        result.notes.append("No exhibitions listed for these dates.")
+    elif not selected:
+        result.notes.append("Tick at least one exhibition.")
+    elif result.plan is None:
+        result.notes.append("No ticket you can buy covers everything ticked.")
+
+
+def _mark_days(result: MuseumResult) -> None:
+    """Mark the cheapest and longest days, but only when the days actually differ."""
+    open_days = [c for c in result.days if not c.closed]
+    priced = [c for c in open_days if c.price_value is not None and not c.missing]
+    if len({c.price_value for c in priced}) > 1:
+        low = min(c.price_value for c in priced)
+        for c in priced:
+            c.cheapest = c.price_value == low
+    minutes = {c.date: _open_minutes(_opening_of_day(result.museum, result.current, result.selected, c.date)[1])
+               for c in open_days}
+    if len({m for m in minutes.values() if m}) > 1:
+        most = max(minutes.values())
+        for c in open_days:
+            c.longest = minutes[c.date] == most
+
+
+# --- Passes -------------------------------------------------------------------------
+
+@dataclass
+class Window:
+    """When a pass bought for `start` is valid: from start up to (not including) end."""
+    start: datetime
+    end: Optional[datetime]      # None: months or years, longer than any trip
+    by_hour: bool
+
+    def covers(self, d: date, at: int) -> bool:
+        moment = datetime.combine(d, time()) + timedelta(minutes=at)
+        return self.start <= moment and (self.end is None or moment < self.end)
+
+    def part_of(self, d: date) -> Optional[tuple[int, int]]:
+        """The (first, last) entry minute of date d inside the window, or None."""
+        midnight = datetime.combine(d, time())
+        first = max(0, int((self.start - midnight).total_seconds() // 60))
+        last = 24 * 60 - 1
+        if self.end is not None:
+            last = min(last, int((self.end - midnight).total_seconds() // 60) - 1)
+        return (first, last) if first <= last else None
+
+    @property
+    def text(self) -> str:
+        first = self.start.date()
+        if self.end is None:
+            return f"from {_short_date(first)}"
+        if self.by_hour:
+            return (f"{_short_date(first)} {self.start:%H:%M} to "
+                    f"{_short_date(self.end.date())} {self.end:%H:%M}")
+        last = self.end.date() - timedelta(days=1)
+        return _short_date(first) if first == last else f"{_short_date(first)} – {_short_date(last)}"
+
+
+def _window(value: int, unit: str, start: datetime) -> Window:
+    if unit == "hours":
+        return Window(start, start + timedelta(hours=value), True)
+    start = datetime.combine(start.date(), time())
+    return Window(start, start + timedelta(days=value) if unit == "days" else None, False)
+
+
+def _pass_price(mp, key: tuple, tr: Traveller, d: date):
+    fitting = [p for p in mp.prices if _duration_key(p) == key and _eligible(p, tr, d)]
+    return min(fitting, key=lambda p: p.price) if fitting else None
+
+
+def _takes_pass(result: MuseumResult, pass_id: int, tr: Traveller, d: date, at: Optional[int] = None) -> bool:
+    """Does the pass get the user into something ticked, that day (and time)?"""
+    on_ids = {e.id for e in result.current if e.id in result.selected and _runs_on(e, d)}
+    return any(t.pass_id == pass_id and ids & on_ids for t, ids in
+               _candidates(result.museum, {e.id for e in result.current}, tr, pass_id, d, at))
+
+
+@dataclass
+class Use:
+    """One visit under a pass window."""
+    result: MuseumResult
+    covered: bool                  # the pass is accepted at the visit's day and time
+    plan: Optional[Plan]           # what to buy or show, pass included when cheaper
+    by_pass: bool                  # `plan` is the pass
+
+
+def _apply_window(results: list, pass_id: int, window: Window, tr: Traveller) -> list[Use]:
+    uses = []
+    for r in results:
+        use = Use(r, False, r.plan, False)
+        if (r.entry is not None and window.covers(r.day, r.entry)
+                and _takes_pass(r, pass_id, tr, r.day, r.entry)):
+            use.covered = True
+            with_pass = _cheapest_plan(r.museum, r.current, r.selected, tr, pass_id, r.day, r.entry)
+            if with_pass and (r.plan is None or with_pass.cost < r.plan.cost):
+                use.plan, use.by_pass = with_pass, True
+        uses.append(use)
+    return uses
+
+
+def _total(price, uses: list) -> Decimal:
+    return price.price + sum((u.plan.cost for u in uses if u.plan), Decimal(0))
+
+
+def _best_start(results: list, mp, key: tuple, tr: Traveller):
+    """(total, window, price, uses) for the start that costs least, among starts at
+    a visit. None when no start gets the user in anywhere."""
+    _, value, unit = key
+    best = None
+    for start in sorted({datetime.combine(r.day, time()) + timedelta(minutes=r.entry)
+                         for r in results if r.entry is not None}):
+        price = _pass_price(mp, key, tr, start.date())
+        if price is None:
+            continue
+        window = _window(value, unit, start)
+        uses = _apply_window(results, mp.id, window, tr)
+        covered = sum(u.covered for u in uses)
+        total = _total(price, uses)
+        if covered and (best is None or (total, -covered) < (best[0], -sum(u.covered for u in best[3]))):
+            best = (total, window, price, uses)
+    return best
+
+
+def _move_into(result: MuseumResult, results: list, pass_id: int, window: Window, tr: Traveller):
+    """The best other day or time inside the window that would make this visit
+    cheaper than it is now: (saving, date, entry), or None."""
+    if result.plan is None or result.plan.cost == 0:
+        return None
+    best = None
+    missing_now = next(c.missing for c in result.days if c.selected)
+    for cell in result.days:
+        part = window.part_of(cell.date)
+        if cell.closed or cell.missing > missing_now or part is None:
+            continue
+        opening = _opening_of_day(result.museum, result.current, result.selected, cell.date)[1]
+        busy = [(o.entry, o.exit) for o in results
+                if o is not result and o.entry is not None and o.day == cell.date]
+        entry = suggest(periods_of(opening), result.wanted_minutes, busy, part).entry
+        if not window.covers(cell.date, entry) or not _takes_pass(result, pass_id, tr, cell.date, entry):
+            continue
+        plan = _cheapest_plan(result.museum, result.current, result.selected, tr, pass_id, cell.date, entry)
+        if plan is None:
+            continue
+        saving = result.plan.cost - plan.cost
+        if saving > 0 and (best is None or saving > best[0]):
+            best = (saving, cell.date, entry)
+    return best
+
+
+def _pass_option(results: list, mp, key: tuple, found: tuple, tr: Traveller, dates: list,
+                 tickets_only: Decimal, trying: bool) -> PassOption:
+    total, window, price, uses = found
+    _, value, unit = key
+
+    covered, outside, not_accepted, accepted = [], [], [], 0
+    for use in uses:
+        r = use.result
+        name = r.museum.name
+        takes = use.covered or any(_takes_pass(r, mp.id, tr, d) for d in dates)
+        if not takes:
+            not_accepted.append(name)
+            continue
+        accepted += 1
+        if use.covered:
+            covered.append(name)
+            continue
+        if r.entry is None:
+            outside.append(f"{name} has no visit on {_short_date(r.day)}.")
+            continue
+        when = f"{_short_date(r.day)} {clock(r.entry)}"
+        if window.covers(r.day, r.entry):
+            line = f"{name}: not accepted on {when}."
         else:
-            selected = _default_selection(current)
-        selections.append((current, selected))
+            line = f"{name} ({when}) is outside."
+        move = _move_into(r, results, mp.id, window, tr)
+        if move:
+            saving, d, entry = move
+            line += f" On {_short_date(d)} at {clock(entry)} you'd save {_money(saving, price.currency)}."
+        outside.append(line)
 
-        result = MuseumResult(
-            museum=museum,
-            choose=choose,
-            exhibitions=[(e, e.id in selected) for e in current],
-            groups=[],
-            closed_note=_closed_note(museum, trip.day, selected),
-        )
-        if not current:
-            result.notes.append("No ticket information yet.")
-        elif not selected:
-            result.notes.append("Tick at least one exhibition to see tickets.")
-        results.append(result)
-
-    # Base plan: tickets only, plus passes the travellers already hold.
-    base = _plan_all(trip, museums, selections)
-
-    for museum, (current, selected), result, row in zip(museums, selections, results, base):
-        if current and selected:
-            if any(_plan_museum(museum, current, selected, tr, set(tr.passes), trip.day)[1] for tr in trip.travellers):
-                result.notes.append("Prices change by season: pick a date to see the right one. The highest price is shown.")
-            if all(p is None for p in row):
-                result.notes.append("No ticket matches the travellers' details. Check ages and residency.")
-        by_signature: dict = {}
-        for i, plan in enumerate(row):
-            signature = None if plan is None else tuple((u.label, u.price, u.covers) for u in plan.uses)
-            by_signature.setdefault(signature, []).append(i)
-        for indexes in by_signature.values():
-            who = ", ".join(str(i + 1) for i in indexes)
-            result.groups.append(PlanGroup(
-                who=(f"Traveller {who}" if len(indexes) == 1 else f"Travellers {who}")
-                    if len(trip.travellers) > 1 else "",
-                plan=row[indexes[0]],
-            ))
-
-    # Totals.
-    totals = [dict() for _ in trip.travellers]
-    for row in base:
-        for i, plan in enumerate(row):
-            if plan:
-                _add(totals[i], plan.currency, plan.cost)
-    group: dict = {}
-    for t in totals:
-        for c, v in t.items():
-            _add(group, c, v)
-
-    view = TripView(
-        travellers=[_traveller_name(i, t) for i, t in enumerate(trip.travellers)],
-        museums=results,
-        traveller_totals=[_totals_text(t) for t in totals],
-        group_total=_totals_text(group),
-        hints=hints,
+    difference = total - tickets_only
+    return PassOption(
+        pass_id=mp.id,
+        key=f"{mp.id}:{value}:{unit}",
+        name=mp.name,
+        length=_duration_text(value, unit),
+        pass_price=_money(price.price, price.currency),
+        when=window.text,
+        total=_money(total, price.currency),
+        total_value=total,
+        difference=difference,
+        difference_text=(
+            f"saves {_money(-difference, price.currency)}" if difference < 0
+            else f"costs {_money(difference, price.currency)} more" if difference > 0
+            else "same price"
+        ),
+        covered=covered,
+        accepted=accepted,
+        outside=outside,
+        not_accepted=not_accepted,
+        trying=trying,
     )
 
-    if trip.day is None and museums:
-        hints.append("Pick a date to use the right season's prices, special-access tickets (such as free Sundays) and closed-day warnings.")
-    if any(t.age is None for t in trip.travellers) and museums:
-        hints.append("Add each traveller's age to see child, youth and senior tickets.")
 
-    # Every pass that gets someone into one of these museums, with the trip priced
-    # as if everyone who can buy it does: the site shows them all, so the visitor
-    # can compare, instead of choosing a pass to look at.
-    candidate_ids = {t.pass_id for m in museums for t in m.tickets if t.pass_id}
-    held_by_all = [set(t.passes) for t in trip.travellers]
-    currencies = {c for t in totals for c in t}
-    view.tickets_only_value = sum((v for t in totals for v in t.values()), Decimal(0))
-    if museums and candidate_ids and len(currencies) <= 1:
-        for mp in passes:
-            if mp.id in candidate_ids:
-                view.pass_options.extend(
-                    _pass_options(trip, museums, selections, mp, base, totals, held_by_all, view.tickets_only_value)
-                )
-        view.pass_options.sort(key=lambda o: (o.total_value, _fold(o.name)))
-    return view
-
-
-def _pass_options(trip, museums, selections, mp, base, totals, held_by_all, tickets_only) -> list[PassOption]:
-    """One option per length the pass is sold for.
-
-    Everyone who can buy the pass (a price fits their age / student / residency)
-    and doesn't hold it yet buys it; the others keep their tickets. The option is
-    left out only when the pass gets nobody into any of the museums.
-    """
-    if not mp.prices:
-        return []
-    with_pass = _plan_all(trip, museums, selections, held_extra=mp.id)
-
-    options = []
-    for key in sorted({_duration_key(p) for p in mp.prices}):
-        total = Decimal(0)
-        buyers = 0
-        museums_used = set()
-        currency = None
-        for i, tr in enumerate(trip.travellers):
-            own = sum(totals[i].values(), Decimal(0))
-            fitting = [p for p in mp.prices if _duration_key(p) == key and _eligible(p, tr)]
-            plans = [row[i] for row in with_pass]
-            covered = all(p is not None or b[i] is None for p, b in zip(plans, base))
-            if mp.id in held_by_all[i] or not fitting or not covered:
-                total += own
+def _shade_days(results: list, pass_id: int, window: Window, tr: Traveller) -> None:
+    """Mark the day tiles inside the window, and show the price with the pass."""
+    for r in results:
+        for cell in r.days:
+            part = window.part_of(cell.date)
+            if part is None:
                 continue
-            cheapest = min(fitting, key=lambda p: p.price)
-            currency = currency or cheapest.currency
-            buyers += 1
-            total += cheapest.price + sum((p.cost for p in plans if p), Decimal(0))
-            for m_index, plan in enumerate(plans):
-                if plan and any(u.pass_name == mp.name for u in plan.uses):
-                    museums_used.add(m_index)
-        if not museums_used:
-            continue
-        currency = currency or "EUR"
-        difference = total - tickets_only
-        options.append(PassOption(
-            pass_id=mp.id,
-            name=mp.name,
-            length=_duration_text(key[1], key[2]),
-            total=_money(total, currency),
-            total_value=total,
-            difference=difference,
-            difference_text=(
-                f"saves {_money(-difference, currency)}" if difference < 0
-                else f"costs {_money(difference, currency)} more" if difference > 0
-                else "same price"
-            ),
-            buyers=f"{buyers} of {len(trip.travellers)} traveller{'s' if len(trip.travellers) != 1 else ''}",
-            museums=len(museums_used),
-            museums_total=len(museums),
+            cell.in_pass = True
+            if cell.closed:
+                continue
+            first, last = part
+            opening = _opening_of_day(r.museum, r.current, r.selected, cell.date)[1]
+            periods = periods_of(opening)
+            # Can the user still enter during the part of the day the pass covers?
+            if periods and not any(opens <= last and latest >= first for opens, _, latest in periods):
+                continue
+            if not _takes_pass(r, pass_id, tr, cell.date):
+                continue
+            plan = _cheapest_plan(r.museum, r.current, r.selected, tr, pass_id, cell.date)
+            if plan and not cell.selected and (cell.price_value is None or plan.cost < cell.price_value):
+                cell.price, cell.price_value = _price_text(plan, False), plan.cost
+                note = "with pass"
+                if periods and first > periods[0][0]:
+                    note += f" from {clock(first)}"
+                elif periods and last < periods[-1][2]:
+                    note += f" until {clock(last)}"
+                cell.hint = " · ".join(p for p in (note, cell.hint) if p)
+
+
+# --- Putting it together ----------------------------------------------------------------
+
+def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
+               medians: Optional[dict] = None) -> TripView:
+    """`museums` are the Museum objects for trip.museum_ids (in that order) with their
+    tickets, ticket exhibitions, exhibitions and opening hours loaded; `passes` is every
+    MuseumPass with its prices loaded; `medians` is exhibition id -> median minutes of
+    the recorded visits.
+
+    Picks that are no longer valid are removed from `trip`."""
+    medians = medians or {}
+    results = [_draft(trip, tr, museum, medians) for museum in museums]
+    _schedule(trip, tr, results, medians)
+    for result in results:
+        _finish(result, trip, tr)
+
+    def totals_of(plans) -> dict[str, Decimal]:
+        totals: dict[str, Decimal] = {}
+        for plan in plans:
+            if plan:
+                totals[plan.currency] = totals.get(plan.currency, Decimal(0)) + plan.cost
+        return totals
+
+    totals = totals_of(r.plan for r in results)
+    tickets_only = sum(totals.values(), Decimal(0))
+
+    # Every pass that gets the user into one of these museums, so they can compare.
+    candidates = {t.pass_id for m in museums for t in m.tickets if t.pass_id}
+    options, trial, trial_uses = [], None, None
+    if len(totals) <= 1:
+        for mp in passes:
+            if mp.id not in candidates:
+                continue
+            for key in sorted({_duration_key(p) for p in mp.prices}):
+                _, value, unit = key
+                found = _best_start(results, mp, key, tr)
+                trying = trip.try_pass == (mp.id, value, unit)
+                if trying and trip.try_start is None and found:
+                    trip.try_start = found[1].start
+                if trying and trip.try_start:
+                    price = _pass_price(mp, key, tr, trip.try_start.date())
+                    if price:
+                        window = _window(value, unit, trip.try_start)
+                        trial_uses = _apply_window(results, mp.id, window, tr)
+                        found = (_total(price, trial_uses), window, price, trial_uses)
+                        trial = (mp, Trial(mp.name, _duration_text(value, unit),
+                                           _money(price.price, price.currency), window.start,
+                                           window.text, window.by_hour), window, price)
+                if found:
+                    options.append(_pass_option(results, mp, key, found, tr, trip.dates, tickets_only,
+                                                trial is not None and trying))
+        options.sort(key=lambda o: (o.total_value, _fold(o.name)))
+    if trial is None:
+        trip.try_pass = trip.try_start = None
+
+    # Tiles and cards under the tried pass; the table above compares against no pass.
+    if trial:
+        mp, _, window, price = trial
+        _shade_days(results, mp.id, window, tr)
+        for use in trial_uses:
+            if use.by_pass:
+                use.result.plan = use.plan
+                use.result.via_pass = mp.name
+                use.result.current_text = " + ".join(t.label for t in use.plan.uses)
+        totals = totals_of(r.plan for r in results)
+        totals[price.currency] = totals.get(price.currency, Decimal(0)) + price.price
+    for result in results:
+        _mark_days(result)
+
+    by_day: dict[date, list] = {}
+    for r in results:
+        by_day.setdefault(r.day, []).append(r)
+    itinerary = []
+    for d, visits in sorted(by_day.items()):
+        visits.sort(key=lambda r: (r.entry is None, r.entry or 0))
+        itinerary.append(TripDay(
+            date=d,
+            visits=[Visit(r.museum.id, r.museum.name, r.entry_text, r.exit_text,
+                          next(c.hours for c in r.days if c.selected),
+                          r.plan.cost_text if r.plan else "—", r.via_pass) for r in visits],
+            mode=trip.day_modes.get(d, ""),
+            percent=trip.day_percents.get(d),
         ))
-    return options
+
+    return TripView(
+        museums=results,
+        total=" + ".join(_money(v, c) for c, v in sorted(totals.items())) or "—",
+        total_value=sum(totals.values(), Decimal(0)),
+        itinerary=itinerary,
+        unpriced=[r.museum.name for r in results if r.plan is None],
+        pass_options=options,
+        trial=trial[1] if trial else None,
+    )

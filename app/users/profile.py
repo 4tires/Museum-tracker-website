@@ -25,10 +25,8 @@ What the page shows
     Reviews   museum and exhibition reviews together, most recently edited first.
 
 Trip links
-    The page can open the trip planner already filled in: the user as
-    traveller 1 (age, student), and optionally their wishlist museums.
-    Residency is not passed on: the planner's lists use the countries and
-    municipalities written on tickets, which need not match what the user typed.
+    The page can open the trip planner, empty or with the wishlist museums. The
+    planner reads age, student status and residency from the account itself.
 """
 
 from dataclasses import dataclass, field
@@ -36,6 +34,7 @@ from datetime import date
 from typing import Optional
 
 from ..museums.exhibitions import is_archived
+from ..museums.periods import age_on
 from ..museums.visitor_info import duration_text
 
 
@@ -115,15 +114,10 @@ class ProfileView:
     wishlist_museums: list[WishlistMuseum] = field(default_factory=list)
     wishlist_exhibitions: list[WishlistExhibition] = field(default_factory=list)
     reviews: list[ReviewRow] = field(default_factory=list)
-    trip_params: dict = field(default_factory=dict)             # for url_for('museums.trip', **...)
     wishlist_trip_params: Optional[dict] = None                 # None when no museum is wishlisted
 
 
 # --- Helpers -----------------------------------------------------------------
-
-def age_on(born: date, today: date) -> int:
-    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-
 
 def _group(rows, key) -> dict:
     groups: dict = {}
@@ -260,12 +254,10 @@ def build_profile(
             reviews=reviews,
         )
 
-    # Trip planner links: this user as traveller 1 (None values are left out by url_for).
     age = age_on(user.birth_date, today) if user.birth_date else None
-    trip_params = {"travellers": 1, "age_0": age, "student_0": "1" if user.is_student else None}
     wishlist_trip_params = None
     if wishlist_museums:
-        wishlist_trip_params = {**trip_params, "m": [w.museum_id for w in wishlist_museums[:max_trip_museums]]}
+        wishlist_trip_params = {"m": [w.museum_id for w in wishlist_museums[:max_trip_museums]]}
 
     return ProfileView(
         username=user.username,
@@ -281,6 +273,5 @@ def build_profile(
         wishlist_museums=wishlist_museums,
         wishlist_exhibitions=wishlist_exhibitions,
         reviews=reviews,
-        trip_params=trip_params,
         wishlist_trip_params=wishlist_trip_params,
     )

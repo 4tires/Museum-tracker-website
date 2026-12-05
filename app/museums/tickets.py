@@ -274,7 +274,7 @@ def _residency(t) -> str:
     if t.resident_municipality:
         return "Municipality residents"
     if t.resident_country:
-        return "Country residents"
+        return "EU residents" if t.resident_country == "EU" else "Country residents"
     return ""
 
 

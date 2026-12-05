@@ -1,18 +1,24 @@
 from datetime import date
+from statistics import median
 
 from flask import Blueprint, redirect, render_template, request, url_for
+from flask_security import auth_required, current_user
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models import Museum, MuseumPass, Ticket, Exhibition, Audioguide, GuidedVisit, OpeningHours
+from app.models import (
+    Museum, MuseumPass, Ticket, Exhibition, ExhibitionVisit, Audioguide, GuidedVisit, OpeningHours,
+)
 from .exhibitions import split_exhibitions, is_archived
 from .hours import build_museum_hours, build_opening_hours
+from .periods import age_on
 from .passes import (
     MAX_COMPARE, MuseumRef, SORTS, build_pass_comparison, build_pass_list,
     build_pass_museums, build_pass_prices,
 )
 from .tickets import build_tickets
-from .trip import MAX_TRAVELLERS, MAX_MUSEUMS, apply_action, build_trip, parse_trip, serialize_trip
+from .trip import MAX_DAYS, MAX_MUSEUMS, Traveller, apply_action, build_trip, parse_trip, serialize_trip
+from .visit_time import MODES, PERCENTS, TRAVEL_MINUTES
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
 
@@ -196,19 +202,23 @@ def museum_pass(pass_id):
 
 
 @bp.route("/trip")
+@auth_required()
 def trip():
-    """Plan a visit: pick museums, say who is going and when, get the tickets and the cost."""
-    plan = parse_trip(request.args)
-
-    # The add / remove / update buttons change the plan, then redirect to the
-    # plan's own address, so the address in the bar is always a clean, shareable one.
+    """Plan a visit for the logged-in user: pick museums and dates, compare days, get the cost."""
+    plan = parse_trip(request.args, date.today())
     action = request.args.get("action", "")
-    if action:
-        add_id = request.args.get("add_museum", type=int)
-        if add_id is not None and db.session.get(Museum, add_id) is None:
-            add_id = None
-        if apply_action(plan, action, add_id):
-            return redirect(url_for("museums.trip", **serialize_trip(plan)))
+
+    all_museums = db.session.execute(
+        db.select(Museum).order_by(Museum.country, Museum.city, Museum.name)
+    ).scalars().all()
+    known = {m.id for m in all_museums}
+    changed = apply_action(plan, action)
+    plan.museum_ids = [i for i in plan.museum_ids if i in known]   # a deleted museum drops out
+
+    # Actions change the plan, then redirect to the plan's own address, so the
+    # address in the bar is always a clean one.
+    if changed:
+        return redirect(url_for("museums.trip", **serialize_trip(plan)))
 
     museums = []
     if plan.museum_ids:
@@ -218,40 +228,51 @@ def trip():
             .options(
                 selectinload(Museum.exhibitions),
                 selectinload(Museum.tickets).selectinload(Ticket.exhibitions),
-                selectinload(Museum.tickets).selectinload(Ticket.museum_pass),
+                selectinload(Museum.tickets).selectinload(Ticket.museum_pass).selectinload(MuseumPass.prices),
                 selectinload(Museum.opening_hours).selectinload(OpeningHours.exhibitions),
             )
         ).scalars().all()
         by_id = {m.id: m for m in found}
-        plan.museum_ids = [i for i in plan.museum_ids if i in by_id]   # a deleted museum drops out
         museums = [by_id[i] for i in plan.museum_ids]
 
     all_passes = db.session.execute(
         db.select(MuseumPass).order_by(MuseumPass.name).options(selectinload(MuseumPass.prices))
     ).scalars().all()
-    view = build_trip(plan, museums, all_passes, date.today()) if museums else None
 
-    # What the form offers.
-    all_museums = db.session.execute(db.select(Museum).order_by(Museum.city, Museum.name)).scalars().all()
-    available = {}
-    for m in all_museums:
-        if m.id not in plan.museum_ids:
-            available.setdefault(m.city, []).append(m)
-    countries = sorted(set(db.session.execute(
-        db.select(Ticket.resident_country).where(Ticket.resident_country.is_not(None)).distinct()
-    ).scalars().all()))
-    municipalities = sorted(set(db.session.execute(
-        db.select(Ticket.resident_municipality).where(Ticket.resident_municipality.is_not(None)).distinct()
-    ).scalars().all()))
+    # The traveller is the user. Ages are worked out for each visit day.
+    traveller = Traveller(
+        born=current_user.birth_date,
+        student=bool(current_user.is_student),
+        country=current_user.resident_country,
+        municipality=current_user.resident_municipality or "",
+    )
+    # How long users said each exhibition took them: the median, per exhibition.
+    recorded: dict[int, list[int]] = {}
+    for exhibition_id, minutes in db.session.execute(
+        db.select(ExhibitionVisit.exhibition_id, ExhibitionVisit.duration_minutes)
+        .join(Exhibition)
+        .where(Exhibition.museum_id.in_(plan.museum_ids), ExhibitionVisit.duration_minutes.is_not(None))
+    ):
+        recorded.setdefault(exhibition_id, []).append(minutes)
+    medians = {i: round(median(values)) for i, values in recorded.items()}
+
+    view = build_trip(plan, traveller, museums, all_passes, medians) if museums else None
+    ages = sorted({age_on(traveller.born, plan.start), age_on(traveller.born, plan.end)})
 
     return render_template(
         "museums/trip.html",
         plan=plan,
         view=view,
-        available=available,
-        countries=countries,
-        municipalities=municipalities,
-        all_passes=all_passes,
-        max_travellers=MAX_TRAVELLERS,
+        traveller=traveller,
+        ages="–".join(str(a) for a in ages),
+        residence=", ".join(p for p in (traveller.municipality, traveller.country) if p),
+        max_days=MAX_DAYS,
+        suggestions=[m for m in all_museums if m.id not in plan.museum_ids],
+        places=sorted({(m.country, m.city) for m in all_museums}),
+        full=len(plan.museum_ids) >= MAX_MUSEUMS,
         max_museums=MAX_MUSEUMS,
+        modes=MODES,
+        percents=PERCENTS,
+        travel_minutes=TRAVEL_MINUTES,
+        duration_text=duration_text,
     )

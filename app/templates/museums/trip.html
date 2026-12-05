@@ -1,249 +1,389 @@
 {% extends "base.html" %}
 {% from "macros.html" import note %}
 
+{# "Recommended / median" and "percentage" selects, used for the trip, a day and
+   a museum. An empty value means "what the level above says". #}
+{% macro mode_select(name, id, level, chosen, default_label=none, estimate=none) %}
+  <select name="{{ name }}" id="{{ id }}" data-level="{{ level }}" data-kind="mode">
+    {% if default_label %}<option value="">Default ({{ default_label }})</option>{% endif %}
+    {% for key, label in modes.items() %}
+      <option value="{{ key }}"{% if chosen == key %} selected{% endif %}>{{ label }}
+        {%- if estimate %}
+          {%- if key == "rec" %} · {{ duration_text(estimate.recommended) if estimate.has_recommended else "none given" }}
+          {%- else %} · {{ duration_text(estimate.median) if estimate.has_median else "no visits yet" }}{% endif %}
+        {%- endif %}</option>
+    {% endfor %}
+  </select>
+{% endmacro %}
+
+{% macro percent_select(name, id, level, chosen, default_label=none) %}
+  <select name="{{ name }}" id="{{ id }}" data-level="{{ level }}" data-kind="pct">
+    {% if default_label %}<option value="">Default ({{ default_label }}%)</option>{% endif %}
+    {% for value in (percents | list + ([chosen] if chosen else [])) | unique | sort %}
+      <option value="{{ value }}"{% if chosen == value %} selected{% endif %}>{{ value }}%
+        {%- if value == 75 %} · brisk{% elif value == 150 %} · in depth{% endif %}</option>
+    {% endfor %}
+  </select>
+{% endmacro %}
+
 {% block title %}Museum Tracker · Plan a trip{% endblock %}
 
 {% block content %}
   <h1>Plan a trip</h1>
   <p class="muted">
-    Add the museums you want to visit and tell us who is going. We pick the tickets that apply
-    and the cheapest way in. The plan lives in this page's address, so you can bookmark it or send it to someone.
+    Prices are for you: age {{ ages }}{% if traveller.student %}, student{% endif %}{% if residence %},
+    resident of {{ residence }}{% endif %}.
   </p>
 
-  {# One form for the whole plan. Every button has name="action": the add / remove ones
-     change the plan and redirect; "Update plan" just recalculates. The first button in the
-     form is what Enter presses, so it is a hidden "Update plan", not a remove button. #}
-  <form class="trip" method="get" action="{{ url_for('museums.trip') }}">
-    <button type="submit" name="action" value="update" class="visually-hidden" tabindex="-1" aria-hidden="true">Update plan</button>
+  {# One form for the whole plan; static/trip.js resends it on every change and
+     swaps in the parts marked data-refresh. #}
+  <form class="trip" id="trip-form" method="get" action="{{ url_for('museums.trip') }}">
+    {# What Enter presses. Without it, Enter in a date field would press the
+       first suggestion and add that museum. #}
+    <button type="submit" name="action" value="update" class="visually-hidden" tabindex="-1" aria-hidden="true">Refresh</button>
+    <div data-refresh id="trip-state">
+      {% for mid in plan.museum_ids %}<input type="hidden" name="m" value="{{ mid }}">{% endfor %}
+    </div>
 
-    <input type="hidden" name="travellers" value="{{ plan.travellers | length }}">
-    {% for mid in plan.museum_ids %}<input type="hidden" name="m" value="{{ mid }}">{% endfor %}
-
-    {# ---- Who and when ---- #}
-    <section class="trip-who">
-      <h2>Who is going</h2>
-
-      <label class="trip-date">
-        <span>Date of the visit</span>
-        <input type="date" name="date" value="{{ plan.day.isoformat() if plan.day else '' }}">
+    <div class="trip-dates">
+      <label>
+        <span>First day</span>
+        <input type="date" id="trip-from" name="from" value="{{ plan.start.isoformat() }}">
       </label>
-      {% if plan.bad_date %}<p class="form-errors">That date isn't valid.</p>{% endif %}
+      <label>
+        <span>Last day</span>
+        <input type="date" id="trip-to" name="to" value="{{ plan.end.isoformat() }}">
+      </label>
+      <label>
+        <span>Visit length</span>
+        {{ mode_select("mode", "trip-mode", "trip", plan.mode) }}
+      </label>
+      <label>
+        <span title="100% is the time as given; more for a slower, fuller visit">Pace</span>
+        {{ percent_select("pct", "trip-pct", "trip", plan.percent) }}
+      </label>
+    </div>
+    <div data-refresh id="trip-message">
+      {% if plan.message %}<p class="form-warning">{{ plan.message }}</p>{% endif %}
+    </div>
 
-      <div class="traveller-list">
-        {% for tr in plan.travellers %}
-          {% set i = loop.index0 %}
-          <fieldset class="traveller">
-            <legend>Traveller {{ loop.index }}</legend>
+    <section>
+      <h2>Add museums</h2>
 
-            <label>
-              <span>Age</span>
-              <input type="number" name="age_{{ i }}" min="0" max="120" value="{{ tr.age if tr.age is not none else '' }}" class="age-input">
-            </label>
-
-            <label class="trip-check">
-              <input type="checkbox" name="student_{{ i }}" value="1"{% if tr.student %} checked{% endif %}>
-              <span>Student</span>
-            </label>
-
-            {% if countries %}
-              <label>
-                <span>Resident of (country)</span>
-                <select name="country_{{ i }}">
-                  <option value="">—</option>
-                  {% for c in countries %}<option value="{{ c }}"{% if tr.country == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
-                </select>
-              </label>
-            {% endif %}
-
-            {% if municipalities %}
-              <label>
-                <span>Resident of (municipality)</span>
-                <select name="muni_{{ i }}">
-                  <option value="">—</option>
-                  {% for c in municipalities %}<option value="{{ c }}"{% if tr.municipality == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
-                </select>
-              </label>
-            {% endif %}
-
-            {% if all_passes %}
-              <details{% if tr.passes %} open{% endif %}>
-                <summary>Passes I already have</summary>
-                {% for p in all_passes %}
-                  <label class="trip-check">
-                    <input type="checkbox" name="passes_{{ i }}" value="{{ p.id }}"{% if p.id in tr.passes %} checked{% endif %}>
-                    <span>{{ p.name }}</span>
-                  </label>
-                {% endfor %}
-              </details>
-            {% endif %}
-
-            {% if plan.travellers | length > 1 %}
-              <button type="submit" name="action" value="remove_traveller:{{ i }}" class="link-button">Remove traveller</button>
-            {% endif %}
-          </fieldset>
-        {% endfor %}
+      {# The search and the filters have no name=, so they stay out of the address. #}
+      <div class="trip-add">
+        <label class="trip-search">
+          <span>Type a museum</span>
+          <input type="text" id="museum-search" placeholder="Name or city" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="museum-matches">
+          <ul class="trip-matches" id="museum-matches" role="listbox" hidden></ul>
+        </label>
+        <label>
+          <span>Country</span>
+          <select id="filter-country">
+            <option value="">All countries</option>
+            {% for country in places | map(attribute=0) | unique %}<option>{{ country }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>
+          <span>City</span>
+          <select id="filter-city">
+            <option value="">All cities</option>
+            {% for country, city in places %}<option data-country="{{ country }}">{{ city }}</option>{% endfor %}
+          </select>
+        </label>
       </div>
 
-      {% if plan.travellers | length < max_travellers %}
-        <button type="submit" name="action" value="add_traveller">+ Add a traveller</button>
-      {% endif %}
+      <div data-refresh id="trip-suggestions">
+        {% if full %}
+          <p class="muted">A trip holds up to {{ max_museums }} museums. Remove one to add another.</p>
+        {% elif suggestions %}
+          <div class="suggestion-row">
+            {% for m in suggestions %}
+              <button type="submit" name="action" value="add:{{ m.id }}" class="suggestion"
+                      data-name="{{ m.name }}" data-city="{{ m.city }}" data-country="{{ m.country }}">
+                {% if m.image_url %}<img src="{{ m.image_url }}" alt="" loading="lazy">{% else %}<span class="suggestion-blank"></span>{% endif %}
+                <span class="suggestion-name">{{ m.name }}</span>
+                <span class="suggestion-place">{{ m.city }}, {{ m.country }}</span>
+                <span class="suggestion-add">+ Add</span>
+              </button>
+            {% endfor %}
+          </div>
+          <p class="muted" id="no-suggestions" hidden>No more museums to add here.</p>
+        {% else %}
+          <p class="muted">No more museums to add.</p>
+        {% endif %}
+      </div>
     </section>
 
-    {# ---- Museums ---- #}
-    <section class="trip-museums">
-      <h2>Museums</h2>
-
-      {% if not plan.museum_ids %}
-        <p class="muted">No museums yet. Add the first one below.</p>
-      {% endif %}
-
-      {% if view %}
+    <div data-refresh id="trip-museums">
+      <h2>Your museums</h2>
+      {% if not view %}
+        <p class="muted">No museums yet. Pick one above to compare its hours and your price on each day.</p>
+      {% else %}
         {% for r in view.museums %}
-          <div class="trip-museum">
-            <h3>
-              <a href="{{ url_for('museums.museum', museum_id=r.museum.id) }}">{{ r.museum.name }}</a>
-              <span class="muted">· {{ r.museum.city }}</span>
-              <button type="submit" name="action" value="remove:{{ r.museum.id }}" class="link-button">Remove</button>
-            </h3>
-
-            {% if r.closed_note %}<p class="form-warning">⚠ {{ r.closed_note }}</p>{% endif %}
+          {% set mid = r.museum.id %}
+          <article class="trip-museum" data-mid="{{ mid }}" data-day="{{ r.day.isoformat() }}">
+            <header class="trip-museum-head">
+              <h3><a href="{{ url_for('museums.museum', museum_id=mid) }}">{{ r.museum.name }}</a></h3>
+              <span class="muted">{{ r.museum.city }}</span>
+              <button type="submit" name="action" value="remove:{{ mid }}" class="link-button">Remove</button>
+              {% if r.via_pass %}<em class="tag">with {{ r.via_pass }}</em>{% endif %}
+              <span class="trip-cost">{{ r.plan.cost_text if r.plan else "—" }}</span>
+            </header>
 
             {% if r.choose %}
-              <fieldset class="trip-exhibitions">
-                <legend>Which exhibitions do you want to see?</legend>
-                <input type="hidden" name="exs_{{ r.museum.id }}" value="1">
+              <div class="trip-chips" role="group" aria-label="Exhibitions">
+                <input type="hidden" name="exs_{{ mid }}" value="1">
                 {% for e, ticked in r.exhibitions %}
-                  <label class="trip-check">
-                    <input type="checkbox" name="ex_{{ r.museum.id }}" value="{{ e.id }}"{% if ticked %} checked{% endif %}>
+                  <label class="trip-chip">
+                    <input type="checkbox" id="ex-{{ e.id }}" name="ex_{{ mid }}" value="{{ e.id }}"{% if ticked %} checked{% endif %}>
                     <span>{{ e.name }}{% if not e.is_permanent %} <span class="muted">(temporary)</span>{% endif %}</span>
                   </label>
                 {% endfor %}
-                <p class="muted">This museum sells separate tickets. Untick what you'd skip, then press "Update plan".</p>
-              </fieldset>
+              </div>
             {% endif %}
 
-            {% for n in r.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+            {# One tile per day to compare; a single day needs no tiles.
+               data-auto marks the suggested day: trip.js leaves it out of the
+               address, so the suggestion can still change. #}
+            {% if r.days | length > 1 %}
+              <div class="day-grid" role="radiogroup" aria-label="Visit day">
+                {% for c in r.days %}
+                  <label class="day{% if c.closed %} closed{% endif %}{% if c.selected %} selected{% endif %}{% if c.in_pass %} in-pass{% endif %}"{% if c.holiday %} title="{{ c.holiday }}"{% endif %}>
+                    <input type="radio" class="visually-hidden" id="day-{{ mid }}-{{ c.date.isoformat() }}"
+                           name="day_{{ mid }}" value="{{ c.date.isoformat() }}"
+                           {% if c.selected %}checked{% endif %}{% if c.selected and not r.day_picked %} data-auto{% endif %}{% if c.closed %} disabled{% endif %}>
+                    <span class="day-name">{{ c.date.strftime("%a") }} {{ c.date.day }} {{ c.date.strftime("%b") }}</span>
+                    {% if c.holiday %}<span class="day-hint">Holiday</span>{% endif %}
+                    <span class="day-hours{% if c.longest %} longest{% endif %}">{{ c.hours }}</span>
+                    <span class="day-bar" aria-hidden="true">
+                      {% for left, width in c.bars %}<i style="left: {{ left }}%; width: {{ width }}%"></i>{% endfor %}
+                    </span>
+                    <span class="day-price{% if c.cheapest or c.price == 'Free' %} cheapest{% endif %}">{{ c.price }}</span>
+                    {% if c.hint %}<span class="day-hint">{{ c.hint }}</span>{% endif %}
+                  </label>
+                {% endfor %}
+              </div>
+            {% else %}
+              <input type="hidden" name="day_{{ mid }}" value="{{ r.day.isoformat() }}" data-auto>
+            {% endif %}
 
-            {% for g in r.groups %}
-              <div class="trip-plan">
-                {% if g.who %}<strong>{{ g.who }}</strong>{% endif %}
-                {% if g.plan %}
-                  <span class="trip-cost">{{ g.plan.cost_text }}</span>
-                  <ul class="info-list">
-                    {% for u in g.plan.uses %}
+            {% set chosen = r.days | selectattr("selected") | first %}
+            <p class="trip-chosen">
+              <strong>{{ r.day.strftime("%a") }} {{ r.day.day }} {{ r.day.strftime("%b") }}</strong>
+              {% if chosen.holiday %}<span class="trip-holiday">{{ chosen.holiday }}</span>{% endif %}
+              {% for h in r.hours %}
+                {% if not loop.first %}<br>{% endif %}
+                · {% if h.where %}{{ h.where }}: {% endif %}{{ h.text }}{{ note(h.notes) }}
+                {% if h.last_entry %}<span class="muted">(last entry {{ h.last_entry }})</span>{% endif %}
+              {% endfor %}
+            </p>
+
+            {# What the user asked for travels in hidden fields; the visible ones show
+               what that comes to within the opening hours (see trip.js). #}
+            <input type="hidden" name="in_{{ mid }}" id="set-in-{{ mid }}" value="{{ '%02d:%02d' % (plan.entries[mid] // 60, plan.entries[mid] % 60) if mid in plan.entries else '' }}">
+            <input type="hidden" name="dur_{{ mid }}" id="set-dur-{{ mid }}" value="{{ plan.durations.get(mid, '') }}">
+            {% if r.entry is not none %}
+              <div class="visit-time">
+                <label>
+                  <span>Arrive</span>
+                  <input type="time" id="in-{{ mid }}" data-time="in" value="{{ r.entry_text }}">
+                </label>
+                <label>
+                  <span>Leave</span>
+                  <input type="time" id="out-{{ mid }}" data-time="out" value="{{ r.exit_text }}">
+                </label>
+                <div class="visit-length">
+                  <span id="dur-label-{{ mid }}">Minutes <small>({{ r.length_text }})</small></span>
+                  <span class="stepper">
+                    <button type="button" id="less-{{ mid }}" data-step="-15" aria-label="15 minutes less">−</button>
+                    <input type="number" id="dur-{{ mid }}" data-time="dur" min="10" max="720" step="5" value="{{ r.minutes }}" aria-labelledby="dur-label-{{ mid }}">
+                    <button type="button" id="more-{{ mid }}" data-step="15" aria-label="15 minutes more">+</button>
+                  </span>
+                </div>
+                <label>
+                  <span>Based on</span>
+                  {{ mode_select("mode_%d" % mid, "mode-%d" % mid, "museum", plan.modes.get(mid), modes[r.inherited_mode], r.estimate) }}
+                </label>
+                <label>
+                  <span>Pace</span>
+                  {{ percent_select("pct_%d" % mid, "pct-%d" % mid, "museum", plan.percents.get(mid), r.inherited_percent) }}
+                </label>
+                {% if mid in plan.entries or mid in plan.durations or mid in plan.modes or mid in plan.percents %}
+                  <button type="button" class="link-button" id="reset-{{ mid }}" data-reset="{{ mid }}">Back to suggested</button>
+                {% endif %}
+              </div>
+              {% if mid in plan.durations %}
+                <p class="muted visit-info"><small>Using your own length. Changing "Based on" or "Pace" replaces it.</small></p>
+              {% endif %}
+              {% if r.estimate.guessed %}
+                <p class="muted visit-info"><small>No time known for {{ r.estimate.guessed | join(", ") }}: counted as 1 h each.</small></p>
+              {% endif %}
+              {% for n in r.time_notes %}<p class="form-warning">{{ n }}</p>{% endfor %}
+            {% else %}
+              {% if mid in plan.modes %}<input type="hidden" name="mode_{{ mid }}" value="{{ plan.modes[mid] }}">{% endif %}
+              {% if mid in plan.percents %}<input type="hidden" name="pct_{{ mid }}" value="{{ plan.percents[mid] }}">{% endif %}
+            {% endif %}
+
+            {% for n in r.notes %}<p class="form-warning">{{ n }}</p>{% endfor %}
+
+            {% if r.options or r.pass_lines or r.other_groups %}
+              <details class="trip-tickets" id="tickets-{{ mid }}">
+                <summary>Ticket: <strong>{{ r.current_text }}</strong> <span class="link-button">change or compare</span></summary>
+
+                {# value="" means "whatever is cheapest": on its own row for a
+                   combination of tickets, otherwise on that ticket's row. #}
+                {% if r.options and not r.cheapest_ticket %}
+                  <label class="trip-choice">
+                    <input type="radio" id="pick-{{ mid }}-cheapest" name="pick_{{ mid }}" value=""{% if not r.picked %} checked{% endif %}>
+                    <span>Cheapest for what you ticked
+                      {% if r.cheapest_text %}<small>{{ r.cheapest_text }}</small>{% endif %}</span>
+                    <span class="trip-price">{{ r.cheapest.cost_text if r.cheapest else "—" }}</span>
+                  </label>
+                {% endif %}
+                {% for o in r.options %}
+                  {% set is_cheapest = o.ticket_id == r.cheapest_ticket %}
+                  <label class="trip-choice">
+                    <input type="radio" name="pick_{{ mid }}"
+                           id="pick-{{ mid }}-{{ 'cheapest' if is_cheapest else o.ticket_id }}"
+                           value="{{ '' if is_cheapest else o.ticket_id }}"
+                           {% if o.selected or (is_cheapest and not r.picked) %}checked{% endif %}>
+                    <span>{{ o.label }}{% if is_cheapest %} <em class="tag">cheapest</em>{% endif %}{{ note(o.notes) }}<small>{{ o.details | join(" · ") }}</small></span>
+                    <span class="trip-price">{{ o.price }}</span>
+                  </label>
+                {% endfor %}
+
+                {% if r.pass_lines %}
+                  <h4>With a pass</h4>
+                  <ul class="trip-others">
+                    {% for name, price, tickets in r.pass_lines %}
+                      <li><span><strong>{{ name }}</strong>{% if price %} <span class="muted">({{ price }})</span>{% endif %}<small>{{ tickets }}</small></span></li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+
+                {% if r.other_groups %}
+                  <h4>Other dates</h4>
+                  <ul class="trip-others">
+                    {% for heading, tickets in r.other_groups %}
                       <li>
-                        {{ u.label }} · {{ u.price }}{{ note(u.notes) }}
-                        <span class="muted">
-                          {% if u.covers %}· {{ u.covers }}{% endif %}
-                          {% if u.when %}· {{ u.when }}{% endif %}
-                          {% if u.pass_name %}· with {{ u.pass_name }}{% endif %}
-                          {% if u.badge %}· {{ u.badge }}{% endif %}
-                        </span>
+                        <span><strong>{{ heading }}</strong><small>
+                          {% for o in tickets %}{{ o.label }} {{ o.price }}{{ note(o.notes) }}{% if not loop.last %}, {% endif %}{% endfor %}
+                        </small></span>
                       </li>
                     {% endfor %}
                   </ul>
-                {% elif r.exhibitions and r.exhibitions | selectattr(1) | list %}
-                  <span class="muted">No ticket found for these details.</span>
                 {% endif %}
-              </div>
-            {% endfor %}
-          </div>
+              </details>
+            {% endif %}
+          </article>
         {% endfor %}
+        {% if view.museums[0].days | length > 1 %}
+          <p class="muted"><small>Bars: 08:00 to midnight. Green: cheapest days. Bold: longest hours.{% if view.trial %} Blue: days the pass covers.{% endif %}</small></p>
+        {% endif %}
       {% endif %}
+    </div>
 
-      {% if plan.museum_ids | length < max_museums and available %}
-        <div class="trip-add">
-          <label>
-            <span>Add a museum</span>
-            <select name="add_museum">
-              {% for city, items in available.items() %}
-                <optgroup label="{{ city }}">
-                  {% for m in items %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}
-                </optgroup>
+    <div data-refresh id="trip-results">
+      {% if view %}
+        {% if view.unpriced %}<p class="form-warning">Not in the total: {{ view.unpriced | join(", ") }}.</p>{% endif %}
+
+        <section>
+          <h2>Your days</h2>
+          {% for day in view.itinerary %}
+            {% set iso = day.date.isoformat() %}
+            <div class="trip-day-head">
+              <h3 class="trip-day-title">{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h3>
+              <label><span class="visually-hidden">Visit length this day</span>
+                {{ mode_select("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, modes[plan.mode]) }}</label>
+              <label><span class="visually-hidden">Pace this day</span>
+                {{ percent_select("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}</label>
+            </div>
+            <table class="ticket-table trip-itinerary">
+              <tbody>
+                {% for v in day.visits %}
+                  <tr>
+                    <td class="trip-when">{% if v.entry %}{{ v.entry }}–{{ v.exit }}{% else %}—{% endif %}</td>
+                    <th scope="row">{{ v.name }}<br><span class="muted">Open {{ v.hours }}</span></th>
+                    <td class="trip-price">{{ v.price }}{% if v.via_pass %}<br><em class="tag">pass</em>{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          {% endfor %}
+          <p class="muted"><small>Suggested days and times fit the visits around each other, {{ travel_minutes }} minutes apart (real travel time isn't known).</small></p>
+          {# Settings of days that have no visit right now are kept. #}
+          {% set shown = view.itinerary | map(attribute="date") | list %}
+          {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
+          {% for d, value in plan.day_percents.items() if d not in shown %}<input type="hidden" name="dpct_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
+        </section>
+
+        <section id="trip-pass-table">
+          <h2>Passes</h2>
+          {% if view.pass_options %}
+            <p class="muted"><small>Pick one to see which days it covers and what the trip then costs.</small></p>
+            <ul class="pass-list">
+              <li>
+                <label class="pass-pick">
+                  <input type="radio" name="try" id="try-none" value=""{% if not view.trial %} checked{% endif %}>
+                  <span><strong>No pass</strong></span>
+                </label>
+              </li>
+              {% for o in view.pass_options %}
+                <li class="{% if o.trying %}trying{% endif %}{% if loop.first and view.best_pass %} best-option{% endif %}">
+                  <label class="pass-pick">
+                    <input type="radio" name="try" id="try-{{ o.key | replace(':', '-') }}" value="{{ o.key }}"{% if o.trying %} checked{% endif %}>
+                    <span><strong>{{ o.name }}</strong> <span class="muted">{{ o.length }} · {{ o.pass_price }}</span></span>
+                    <span class="trip-price">{{ o.total }}</span>
+                  </label>
+                  <div class="pass-detail">
+                    <p>
+                      {% if o.difference < 0 %}<strong class="saves">{{ o.difference_text | capitalize }}</strong>{% else %}{{ o.difference_text | capitalize }}{% endif %}
+                      · covers {{ o.covered | length }} of {{ o.accepted }}{% if o.covered %}: {{ o.covered | join(", ") }}{% endif %}
+                      <span class="muted">({{ o.when }})</span>
+                      <a href="{{ url_for('museums.museum_pass', pass_id=o.pass_id) }}">Details</a>
+                    </p>
+                    {% if o.outside %}<ul>{% for line in o.outside %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+                    {% if o.not_accepted %}<p class="muted">Not accepted at {{ o.not_accepted | join(", ") }}.</p>{% endif %}
+                    {% if o.trying and view.trial %}
+                      <div class="pass-start">
+                        <label>
+                          <span>Pass starts</span>
+                          {% if view.trial.by_hour %}
+                            <input type="datetime-local" id="try-start" name="trystart" value="{{ view.trial.start.strftime('%Y-%m-%dT%H:%M') }}">
+                          {% else %}
+                            <input type="date" id="try-start" name="trystart" value="{{ view.trial.start.date().isoformat() }}">
+                          {% endif %}
+                        </label>
+                        <button type="button" class="link-button" id="best-start" data-best-start>Use the best start</button>
+                      </div>
+                    {% endif %}
+                  </div>
+                </li>
               {% endfor %}
-            </select>
-          </label>
-          <button type="submit" name="action" value="add">Add</button>
-        </div>
-      {% elif not available and not plan.museum_ids %}
-        <p class="muted">There are no museums yet.</p>
+            </ul>
+          {% else %}
+            <p class="muted">No pass you can buy gets you into these museums on those days.</p>
+          {% endif %}
+        </section>
       {% endif %}
-    </section>
-
-    {% if view %}
-      <p><button type="submit" name="action" value="update">Update plan</button></p>
-    {% endif %}
+    </div>
   </form>
 
-  {# ---- The result ---- #}
-  {% if view %}
-    <section class="trip-total">
-      <h2>Total</h2>
-
-      {% for h in view.hints %}<p class="muted">💡 {{ h }}</p>{% endfor %}
-
-      {% if view.travellers | length > 1 %}
-        <table class="ticket-table">
-          <tbody>
-            {% for i in range(view.travellers | length) %}
-              <tr><th scope="row">{{ view.travellers[i] }}</th><td>{{ view.traveller_totals[i] }}</td></tr>
-            {% endfor %}
-            <tr><th scope="row">Everyone</th><td><strong>{{ view.group_total }}</strong></td></tr>
-          </tbody>
-        </table>
-      {% else %}
-        <p class="trip-grand">{{ view.group_total }}</p>
+  {# A direct child of <main>, so it stays in view while the whole page scrolls. #}
+  <div class="trip-bar" data-refresh id="trip-bar"{% if not view %} hidden{% endif %}>
+    {% if view %}
+      <span>Total <strong class="trip-grand">{{ view.total }}</strong></span>
+      {% if view.trial %}
+        <a href="#trip-pass-table">including {{ view.trial.name }} ({{ view.trial.length }}, {{ view.trial.price }})</a>
+      {% elif view.best_pass %}
+        <a href="#trip-pass-table">{{ view.best_pass.name }} ({{ view.best_pass.length }}) {{ view.best_pass.difference_text }}</a>
       {% endif %}
-      <p class="muted">Tickets bought one by one, plus any passes already held. Prices are what the museums list; check the museum's site before you go.</p>
-    </section>
+    {% endif %}
+  </div>
+{% endblock %}
 
-    <section class="trip-passes">
-      <h2>Passes for this trip</h2>
-      {% if view.pass_options %}
-        <p class="muted">Every pass that gets you into at least one of these museums, priced for your whole group. Cheapest first.</p>
-        <div class="table-scroll">
-          <table class="ticket-table pass-compare">
-            <thead>
-              <tr>
-                <th scope="col">Option</th>
-                <th scope="col">Trip total</th>
-                <th scope="col">Compared with tickets only</th>
-                <th scope="col">Museums with the pass</th>
-                <th scope="col">Who buys it</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% set cheapest = view.pass_options[0].total_value if view.pass_options[0].total_value < view.tickets_only_value else view.tickets_only_value %}
-              <tr{% if view.tickets_only_value == cheapest %} class="best-option"{% endif %}>
-                <th scope="row">Tickets only<br><span class="muted">No pass</span></th>
-                <td>{{ view.group_total }}</td>
-                <td class="muted">—</td>
-                <td class="muted">—</td>
-                <td class="muted">—</td>
-              </tr>
-              {% for o in view.pass_options %}
-                <tr{% if o.total_value == cheapest %} class="best-option"{% endif %}>
-                  <th scope="row">
-                    <a href="{{ url_for('museums.museum_pass', pass_id=o.pass_id) }}">{{ o.name }}</a><br>
-                    <span class="muted">{{ o.length }}</span>
-                  </th>
-                  <td>{{ o.total }}</td>
-                  <td>
-                    {% if o.difference < 0 %}<strong>{{ o.difference_text }}</strong>
-                    {% elif o.difference > 0 %}{{ o.difference_text }}
-                    {% else %}<span class="muted">{{ o.difference_text }}</span>{% endif %}
-                  </td>
-                  <td>{{ o.museums }} of {{ o.museums_total }}</td>
-                  <td>{{ o.buyers }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <p class="muted">Check that a pass is valid for all the days of your trip and that you can reach every museum within its length.</p>
-      {% else %}
-        <p class="muted">No pass gets you into these museums.</p>
-      {% endif %}
-    </section>
-  {% endif %}
+{% block scripts %}
+  <script src="{{ url_for('static', filename='trip.js') }}"></script>
 {% endblock %}

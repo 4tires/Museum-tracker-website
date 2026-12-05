@@ -21,6 +21,7 @@ from .schedule_forms import (
 )
 
 
+from ..countries import COUNTRY_CHOICES
 from ..museums.exhibitions import is_archived
 from .. import models
 from ..extensions import db
@@ -76,6 +77,8 @@ class UserView(BaseView):
         "exhibition_visits", "exhibition_wishlist", "exhibition_reviews",
     )
     form_extra_fields = {"new_password": PasswordField("New password")}
+    form_overrides = {"resident_country": SelectField}
+    form_args = {"resident_country": {"choices": COUNTRY_CHOICES}}
 
     def on_model_change(self, form, model, is_created):
         if form.new_password.data:
@@ -108,8 +111,9 @@ class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, B
         "payment_methods", "payment_notes",
     )
     # A checkbox can only say yes/no; has_lockers also needs "unknown" (None).
-    form_overrides = {"has_lockers": SelectField}
+    form_overrides = {"has_lockers": SelectField, "country": SelectField}
     form_args = {
+        "country": {"choices": COUNTRY_CHOICES, "default": "PT"},
         "has_lockers": {
             "label": "Lockers",
             "choices": [("", "Unknown"), ("1", "Yes"), ("0", "No")],
