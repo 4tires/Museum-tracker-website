@@ -55,7 +55,7 @@
         <input type="date" id="trip-to" name="to" value="{{ plan.end.isoformat() }}">
       </label>
       <label>
-        <span>Visit length</span>
+        <span>Duration based on</span>
         {{ mode_select("mode", "trip-mode", "trip", plan.mode) }}
       </label>
       <label>
@@ -72,27 +72,27 @@
 
       {# The search and the filters have no name=, so they stay out of the address. #}
       <div class="trip-add">
-        <label class="trip-search">
+        <label class="trip-combo trip-search">
           <span>Type a museum</span>
-          <input type="text" id="museum-search" placeholder="Name or city" autocomplete="off"
+          <input type="text" id="museum-search" placeholder="Museum name" autocomplete="off"
                  role="combobox" aria-expanded="false" aria-controls="museum-matches">
           <ul class="trip-matches" id="museum-matches" role="listbox" hidden></ul>
         </label>
-        <label>
+        <label class="trip-combo">
           <span>Country</span>
-          <select id="filter-country">
-            <option value="">All countries</option>
-            {% for country in places | map(attribute=0) | unique %}<option>{{ country }}</option>{% endfor %}
-          </select>
+          <input type="text" id="filter-country" placeholder="All countries" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="country-matches">
+          <ul class="trip-matches" id="country-matches" role="listbox" hidden></ul>
         </label>
-        <label>
+        <label class="trip-combo">
           <span>City</span>
-          <select id="filter-city">
-            <option value="">All cities</option>
-            {% for country, city in places %}<option data-country="{{ country }}">{{ city }}</option>{% endfor %}
-          </select>
+          <input type="text" id="filter-city" placeholder="All cities" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="city-matches">
+          <ul class="trip-matches" id="city-matches" role="listbox" hidden></ul>
         </label>
       </div>
+      {# What the two filters offer: [country name, city] pairs. #}
+      <script type="application/json" id="trip-places">{{ places | tojson }}</script>
 
       <div data-refresh id="trip-suggestions">
         {% if full %}
@@ -101,10 +101,10 @@
           <div class="suggestion-row">
             {% for m in suggestions %}
               <button type="submit" name="action" value="add:{{ m.id }}" class="suggestion"
-                      data-name="{{ m.name }}" data-city="{{ m.city }}" data-country="{{ m.country }}">
+                      data-name="{{ m.name }}" data-city="{{ m.city }}" data-country="{{ m.country | country_name }}">
                 {% if m.image_url %}<img src="{{ m.image_url }}" alt="" loading="lazy">{% else %}<span class="suggestion-blank"></span>{% endif %}
                 <span class="suggestion-name">{{ m.name }}</span>
-                <span class="suggestion-place">{{ m.city }}, {{ m.country }}</span>
+                <span class="suggestion-place">{{ m.city }}, {{ m.country | country_name }}</span>
                 <span class="suggestion-add">+ Add</span>
               </button>
             {% endfor %}
@@ -123,8 +123,26 @@
       {% else %}
         {% for r in view.museums %}
           {% set mid = r.museum.id %}
+          {% if r.previous %}
+            <div class="trip-travel">
+              <label>
+                <span>Travel time from {{ r.previous.name }}</span>
+                <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
+                       min="0" max="{{ max_travel }}" value="{{ r.travel }}">
+                <span>min</span>
+              </label>
+            </div>
+          {% endif %}
           <article class="trip-museum" data-mid="{{ mid }}" data-day="{{ r.day.isoformat() }}">
             <header class="trip-museum-head">
+              {% if view.museums | length > 1 %}
+                <span class="trip-move">
+                  <button type="submit" id="up-{{ mid }}" name="action" value="up:{{ mid }}"
+                          aria-label="Move {{ r.museum.name }} up"{% if loop.first %} disabled{% endif %}>↑</button>
+                  <button type="submit" id="down-{{ mid }}" name="action" value="down:{{ mid }}"
+                          aria-label="Move {{ r.museum.name }} down"{% if loop.last %} disabled{% endif %}>↓</button>
+                </span>
+              {% endif %}
               <h3><a href="{{ url_for('museums.museum', museum_id=mid) }}">{{ r.museum.name }}</a></h3>
               <span class="muted">{{ r.museum.city }}</span>
               <button type="submit" name="action" value="remove:{{ mid }}" class="link-button">Remove</button>
@@ -194,11 +212,14 @@
                   <span>Leave</span>
                   <input type="time" id="out-{{ mid }}" data-time="out" value="{{ r.exit_text }}">
                 </label>
-                <div class="visit-length">
-                  <span id="dur-label-{{ mid }}">Minutes <small>({{ r.length_text }})</small></span>
+                <div class="visit-length" role="group" aria-labelledby="dur-label-{{ mid }}">
+                  <span id="dur-label-{{ mid }}">Duration</span>
                   <span class="stepper">
                     <button type="button" id="less-{{ mid }}" data-step="-15" aria-label="15 minutes less">−</button>
-                    <input type="number" id="dur-{{ mid }}" data-time="dur" min="10" max="720" step="5" value="{{ r.minutes }}" aria-labelledby="dur-label-{{ mid }}">
+                    <input type="number" id="durh-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes // 60 }}" aria-label="Hours">
+                    <span aria-hidden="true">h</span>
+                    <input type="number" id="durm-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes % 60 }}" aria-label="Minutes">
+                    <span aria-hidden="true">min</span>
                     <button type="button" id="more-{{ mid }}" data-step="15" aria-label="15 minutes more">+</button>
                   </span>
                 </div>
@@ -210,13 +231,7 @@
                   <span>Pace</span>
                   {{ percent_select("pct_%d" % mid, "pct-%d" % mid, "museum", plan.percents.get(mid), r.inherited_percent) }}
                 </label>
-                {% if mid in plan.entries or mid in plan.durations or mid in plan.modes or mid in plan.percents %}
-                  <button type="button" class="link-button" id="reset-{{ mid }}" data-reset="{{ mid }}">Back to suggested</button>
-                {% endif %}
               </div>
-              {% if mid in plan.durations %}
-                <p class="muted visit-info"><small>Using your own length. Changing "Based on" or "Pace" replaces it.</small></p>
-              {% endif %}
               {% if r.estimate.guessed %}
                 <p class="muted visit-info"><small>No time known for {{ r.estimate.guessed | join(", ") }}: counted as 1 h each.</small></p>
               {% endif %}
@@ -279,6 +294,12 @@
             {% endif %}
           </article>
         {% endfor %}
+        {# Travel times of pairs that aren't next to each other right now are kept. #}
+        {% set shown_travel = view.museums | map(attribute="travel_key") | list %}
+        {% for pair, minutes in plan.travels.items() %}
+          {% set key = "travel_%d_%d" % pair %}
+          {% if key not in shown_travel %}<input type="hidden" name="{{ key }}" value="{{ minutes }}">{% endif %}
+        {% endfor %}
         {% if view.museums[0].days | length > 1 %}
           <p class="muted"><small>Bars: 08:00 to midnight. Green: cheapest days. Bold: longest hours.{% if view.trial %} Blue: days the pass covers.{% endif %}</small></p>
         {% endif %}
@@ -295,7 +316,7 @@
             {% set iso = day.date.isoformat() %}
             <div class="trip-day-head">
               <h3 class="trip-day-title">{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h3>
-              <label><span class="visually-hidden">Visit length this day</span>
+              <label><span class="visually-hidden">Duration based on, this day</span>
                 {{ mode_select("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, modes[plan.mode]) }}</label>
               <label><span class="visually-hidden">Pace this day</span>
                 {{ percent_select("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}</label>
@@ -312,7 +333,7 @@
               </tbody>
             </table>
           {% endfor %}
-          <p class="muted"><small>Suggested days and times fit the visits around each other, {{ travel_minutes }} minutes apart (real travel time isn't known).</small></p>
+          <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them.</small></p>
           {# Settings of days that have no visit right now are kept. #}
           {% set shown = view.itinerary | map(attribute="date") | list %}
           {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}

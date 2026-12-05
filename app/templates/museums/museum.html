@@ -15,7 +15,7 @@
         <h1>
           {{ museum.name }}{{ note(museum.notes) }}
         </h1>
-        <p class="museum-location">{{ museum.city }}, {{ museum.country }}</p>
+        <p class="museum-location">{{ museum.city }}, {{ museum.country | country_name }}</p>
       <dl class="museum-details">
         <dt>Address</dt>
         <dd>{{ museum.address }}</dd>

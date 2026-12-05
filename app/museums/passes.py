@@ -25,6 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import NamedTuple, Optional
 
+from ..countries import country_name
 from .tickets import (
     UNIT_HOURS, Schedule, _age_phrase, _duration_text, _money, _residency, build_tickets,
 )
@@ -200,7 +201,7 @@ class PassListView:
     place: str                              # selected city, or ''
     sort: str
     durations: list[tuple[str, str]]        # (value, text) options
-    places: list[tuple[str, list[str]]]     # (country, cities) options
+    places: list[tuple[str, list[str]]]     # (country name, cities) options
 
     @property
     def is_filtered(self) -> bool:
@@ -278,7 +279,7 @@ def build_pass_list(passes, museums_by_pass, *, q="", transport=False,
         place=place,
         sort=sort,
         durations=[(_duration_value(k), _duration_text(k[1], k[2])) for k in all_durations],
-        places=[(country, sorted(names)) for country, names in sorted(cities.items())],
+        places=sorted((country_name(code), sorted(names)) for code, names in cities.items()),
     )
 
 

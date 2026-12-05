@@ -5,6 +5,7 @@ from flask import Blueprint, redirect, render_template, request, url_for
 from flask_security import auth_required, current_user
 from sqlalchemy.orm import selectinload
 
+from app.countries import country_name
 from app.extensions import db
 from app.models import (
     Museum, MuseumPass, Ticket, Exhibition, ExhibitionVisit, Audioguide, GuidedVisit, OpeningHours,
@@ -18,7 +19,7 @@ from .passes import (
 )
 from .tickets import build_tickets
 from .trip import MAX_DAYS, MAX_MUSEUMS, Traveller, apply_action, build_trip, parse_trip, serialize_trip
-from .visit_time import MODES, PERCENTS, TRAVEL_MINUTES
+from .visit_time import MAX_TRAVEL_MINUTES, MODES, PERCENTS
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
 
@@ -265,14 +266,14 @@ def trip():
         view=view,
         traveller=traveller,
         ages="–".join(str(a) for a in ages),
-        residence=", ".join(p for p in (traveller.municipality, traveller.country) if p),
+        residence=", ".join(p for p in (traveller.municipality, country_name(traveller.country)) if p),
         max_days=MAX_DAYS,
         suggestions=[m for m in all_museums if m.id not in plan.museum_ids],
-        places=sorted({(m.country, m.city) for m in all_museums}),
+        places=sorted({(country_name(m.country), m.city) for m in all_museums}),
         full=len(plan.museum_ids) >= MAX_MUSEUMS,
         max_museums=MAX_MUSEUMS,
         modes=MODES,
         percents=PERCENTS,
-        travel_minutes=TRAVEL_MINUTES,
+        max_travel=MAX_TRAVEL_MINUTES,
         duration_text=duration_text,
     )

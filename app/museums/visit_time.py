@@ -6,7 +6,8 @@ Times of day are minutes after midnight (600 = 10:00). No Flask in here.
     visit_minutes(estimate, mode, percent)     -> minutes
     periods_of(opening)                        -> [(opens, closes, last entry)]
     fit(periods, entry, minutes)               -> the user's own entry, kept legal
-    suggest(periods, minutes, busy, window)    -> an entry for a visit without one
+    suggest(periods, minutes, busy, window,
+            earliest, latest_leave)             -> an entry for a visit without one
 """
 
 from dataclasses import dataclass, field
@@ -17,7 +18,8 @@ MIN_PERCENT, MAX_PERCENT = 25, 300
 MIN_MINUTES, MAX_MINUTES = 10, 12 * 60
 
 NO_DATA_MINUTES = 60      # an exhibition with neither a recommendation nor recorded visits
-TRAVEL_MINUTES = 30       # left free between two museums when suggesting times
+TRAVEL_MINUTES = 5        # travel time between two museums, unless the user sets one
+MAX_TRAVEL_MINUTES = 10 * 60
 UNKNOWN_START = 10 * 60   # suggested entry when the opening hours are unknown
 LAST_MINUTE = 23 * 60 + 59
 
@@ -112,9 +114,12 @@ def fit(periods: list, entry: int, minutes: int) -> Slot:
     return Slot(entry, leave, notes)
 
 
-def suggest(periods: list, minutes: int, busy: list, window: tuple = (None, None)) -> Slot:
-    """The earliest good entry. `busy` is [(entry, exit)] of the other visits that
-    day; `window` is the (from, until) a cheaper ticket asks the entry to be in.
+def suggest(periods: list, minutes: int, busy: list, window: tuple = (None, None),
+            earliest: int = 0, latest_leave: int = None) -> Slot:
+    """The earliest good entry. `busy` is [(entry, exit, travel)] of the other visits
+    that day, `travel` being the minutes between that museum and this one; `window`
+    is the (from, until) a cheaper ticket asks the entry to be in. `earliest` and
+    `latest_leave` keep the visit in its place in the user's order.
 
     First choice: inside the window and clear of the other visits. Then it gives up
     the window, then the clearance. A visit that fits no period is shortened.
@@ -125,7 +130,7 @@ def suggest(periods: list, minutes: int, busy: list, window: tuple = (None, None
 
     starts = set()
     for opens, _, latest in periods:
-        for start in [opens, low] + [leave + TRAVEL_MINUTES for _, leave in busy]:
+        for start in [opens, low, earliest] + [leave + travel for _, leave, travel in busy]:
             if start is not None and opens <= start <= latest:
                 starts.add(start)
 
@@ -134,8 +139,10 @@ def suggest(periods: list, minutes: int, busy: list, window: tuple = (None, None
                    for opens, closes, latest in periods)
 
     def clear(start):
-        return all(start >= leave + TRAVEL_MINUTES or start + minutes + TRAVEL_MINUTES <= entry
-                   for entry, leave in busy)
+        if start < earliest or (latest_leave is not None and start + minutes > latest_leave):
+            return False
+        return all(start >= leave + travel or start + minutes + travel <= entry
+                   for entry, leave, travel in busy)
 
     def in_window(start):
         return (low is None or start >= low) and (high is None or start <= high)

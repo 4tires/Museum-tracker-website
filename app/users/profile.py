@@ -35,6 +35,7 @@ from typing import Optional
 
 from ..museums.exhibitions import is_archived
 from ..museums.periods import age_on
+from ..countries import country_name
 from ..museums.visitor_info import duration_text
 
 
@@ -265,7 +266,7 @@ def build_profile(
         email=user.email,
         member_since=member_since,
         age=age,
-        residence=", ".join(p for p in (user.resident_municipality, user.resident_country) if p),
+        residence=", ".join(p for p in (user.resident_municipality, country_name(user.resident_country)) if p),
         is_student=bool(user.is_student),
         stats=stats,
         visited_museums=visited_museums,

@@ -6,20 +6,19 @@
 // the response. The date, search and filter inputs sit outside those parts, so
 // they keep their focus.
 //
-// Visit times: the Arrive, Leave and Minutes fields only show the result. What
+// Visit times: the Arrive, Leave and Duration (hours, minutes) fields only show the result. What
 // the user asked for is kept in the hidden in_<id> and dur_<id> fields, so a
 // visit cut short by closing time gets its full length back on a longer day.
 (function () {
   var form = document.getElementById("trip-form");
   var search = document.getElementById("museum-search");
-  var matches = document.getElementById("museum-matches");
   var country = document.getElementById("filter-country");
   var city = document.getElementById("filter-city");
+  var places = JSON.parse(document.getElementById("trip-places").textContent);
   var pending = null;      // the request in flight
   var dateTimer = null;
   var typed = null;        // a time or number field still being typed in
   var typedTimer = null;
-  var active = 0;          // highlighted match
 
   function planParams(action) {
     var params = new URLSearchParams(new FormData(form));
@@ -122,6 +121,16 @@
     });
   }
 
+  // The duration is shown as hours and minutes, but kept and sent in minutes.
+  function durationOf(mid) {
+    return Number(field("durh", mid).value) * 60 + Number(field("durm", mid).value);
+  }
+
+  function showDuration(mid, minutes) {
+    field("durh", mid).value = Math.floor(minutes / 60);
+    field("durm", mid).value = minutes % 60;
+  }
+
   // Move what was typed into the hidden fields that are sent.
   function commitTyped() {
     clearTimeout(typedTimer);
@@ -135,7 +144,7 @@
     if (input.dataset.time === "in") {
       field("set-in", mid).value = input.value;
     } else if (input.dataset.time === "dur") {
-      if (Number(input.value) > 0) field("set-dur", mid).value = Math.round(Number(input.value));
+      if (durationOf(mid) > 0) field("set-dur", mid).value = Math.round(durationOf(mid));
     } else if (arrive && minutesOf(input.value) > minutesOf(arrive)) {
       // Leave: keeps the arrival where it is and changes the length.
       field("set-in", mid).value = arrive;
@@ -159,14 +168,50 @@
   }
 
   function isTyped(element) {
-    return Boolean(element.dataset.time) || element.id === "try-start";
+    return Boolean(element.dataset.time) || element.hasAttribute("data-travel") || element.id === "try-start";
+  }
+
+  // Changing the order or a travel time changes times, not days.
+  function keepAllDays() {
+    document.querySelectorAll(".trip-museum").forEach(keepDay);
+  }
+
+  // Two visits of one day trading places: the one moving up takes over the
+  // earlier arrival, and the one moving down gets its time worked out again.
+  function swapArrivals(action) {
+    var parts = action.split(":");
+    var cards = Array.from(document.querySelectorAll(".trip-museum"));
+    var here = cards.findIndex(function (card) { return card.dataset.mid === parts[1]; });
+    var there = parts[0] === "up" ? here - 1 : here + 1;
+    if (here < 0 || !cards[there]) return;
+    var upper = cards[Math.min(here, there)];
+    var lower = cards[Math.max(here, there)];
+    var first = upper.dataset.mid;
+    var second = lower.dataset.mid;
+    // Different days, or a visit without times (closed): nothing to hand over.
+    if (upper.dataset.day !== lower.dataset.day || !field("in", first) || !field("in", second)) return;
+
+    var startsDay = !cards.slice(0, cards.indexOf(upper)).some(function (card) {
+      return card.dataset.day === upper.dataset.day && field("in", card.dataset.mid);
+    });
+    // Later in the day, a suggested time already follows from the visit before,
+    // so only a time the user set is handed over.
+    var set = field("set-in", first).value;
+    field("set-in", second).value = set || (startsDay ? field("in", first).value : "");
+    field("set-in", first).value = "";
   }
 
   form.addEventListener("input", function (e) {
+    if (e.target.hasAttribute("data-travel")) keepAllDays();
     if (isTyped(e.target)) waitFor(e.target, 1200);
   });
   form.addEventListener("focusout", function (e) {
-    if (typed === e.target) waitFor(e.target, 200);
+    if (typed !== e.target) return;
+    // Going from the hours to the minutes is still typing the same duration.
+    var next = e.relatedTarget;
+    var sameDuration = e.target.dataset.time === "dur" && next && next.dataset.time === "dur" &&
+                       next.parentNode === e.target.parentNode;
+    if (!sameDuration) waitFor(e.target, 200);
   });
   form.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && isTyped(e.target)) {
@@ -206,16 +251,8 @@
     var mid;
     if (button.dataset.step) {
       mid = button.closest("[data-mid]").dataset.mid;
-      var input = field("dur", mid);
-      input.value = Math.min(720, Math.max(10, Number(input.value) + Number(button.dataset.step)));
-      waitFor(input, 500);              // several clicks, one update
-    } else if (button.dataset.reset) {
-      mid = button.dataset.reset;
-      typed = null;
-      field("set-in", mid).value = "";
-      field("set-dur", mid).value = "";
-      button.closest("[data-mid]").querySelectorAll("select").forEach(function (s) { s.value = ""; });
-      send("update");
+      showDuration(mid, Math.min(720, Math.max(10, durationOf(mid) + Number(button.dataset.step))));
+      waitFor(field("durm", mid), 500);   // several clicks, one update
     } else if (button.hasAttribute("data-best-start")) {
       typed = null;
       document.getElementById("try-start").disabled = true;     // not sent
@@ -251,11 +288,17 @@
     send("update");
   });
 
-  // Add and remove buttons.
+  // Add, remove and move buttons.
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var action = e.submitter && e.submitter.name === "action" ? e.submitter.value : "update";
-    if (!busy()) send(action);
+    if (busy()) return;
+    if (/^(up|down):/.test(action)) {
+      commitTyped();
+      keepAllDays();
+      swapArrivals(action);
+    }
+    send(action);
   });
   // Stops changes made while an add or remove is loading from cancelling it.
   form.addEventListener("click", function (e) {
@@ -265,14 +308,115 @@
     }
   }, true);
 
+  // --- Type-to-filter lists --------------------------------------------------
+
+  // "Resistência" matches "resistencia".
+  function fold(text) {
+    return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  }
+
+  // A text field with a list under it, used by the museum search and both
+  // filters. matchesFor(text) gives the {value, label} rows for what is typed
+  // (null: no list); a row without a value is only a message.
+  function combobox(input, matchesFor, pick) {
+    var list = document.getElementById(input.getAttribute("aria-controls"));
+    var active = 0;
+
+    function close() {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }
+
+    function highlight(index) {
+      var items = list.querySelectorAll("li[data-value]");
+      if (!items.length) return;
+      active = (index + items.length) % items.length;
+      items.forEach(function (item, i) {
+        item.setAttribute("aria-selected", i === active ? "true" : "false");
+      });
+      items[active].scrollIntoView({ block: "nearest" });
+    }
+
+    function show() {
+      var rows = matchesFor(input.value);
+      list.textContent = "";
+      if (!rows) { close(); return; }
+      var selected = 0;
+      rows.forEach(function (row, i) {
+        var item = document.createElement("li");
+        item.setAttribute("role", "option");
+        if (row.value !== undefined) item.dataset.value = row.value;
+        item.textContent = row.label;
+        list.appendChild(item);
+        if (row.value === input.value) selected = i;
+      });
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      highlight(selected);
+    }
+
+    function choose(item) {
+      if (!item || item.dataset.value === undefined) return;
+      close();
+      pick(item.dataset.value);
+    }
+
+    input.addEventListener("input", show);
+    // Selected, so that typing replaces what is there.
+    input.addEventListener("focus", function () { input.select(); show(); });
+    input.addEventListener("click", function () { if (list.hidden) show(); });
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (list.hidden) show();
+        else highlight(active + (e.key === "ArrowDown" ? 1 : -1));
+      } else if (e.key === "Enter") {
+        e.preventDefault();          // don't submit the form
+        if (!list.hidden) choose(list.querySelector('li[aria-selected="true"]'));
+      } else if (e.key === "Escape") {
+        close();
+      }
+    });
+    // mousedown, not click: it comes before the input loses focus.
+    list.addEventListener("mousedown", function (e) {
+      e.preventDefault();
+      choose(e.target.closest("li"));
+    });
+  }
+
   // --- Country and city filters ----------------------------------------------
 
+  function unique(values) {
+    return Array.from(new Set(values));
+  }
+
+  // What a filter lets through: a name typed in full means only that one
+  // ("Porto" is not "Porto Santo"), a part of a name means all containing it.
+  function filterFor(text, names) {
+    var wanted = fold(text);
+    var full = names.some(function (name) { return fold(name) === wanted; });
+    return function (name) {
+      if (!wanted) return true;
+      return full ? fold(name) === wanted : fold(name).includes(wanted);
+    };
+  }
+
+  var countries = unique(places.map(function (p) { return p[0]; }));
+
+  // The cities of the countries the country filter lets through.
+  function citiesOffered() {
+    var fits = filterFor(country.value, countries);
+    var cities = places.filter(function (p) { return fits(p[0]); }).map(function (p) { return p[1]; });
+    return unique(cities).sort(function (a, b) { return a.localeCompare(b); });
+  }
+
   function filterSuggestions() {
+    var countryFits = filterFor(country.value, countries);
+    var cityFits = filterFor(city.value, citiesOffered());
     var shown = 0;
-    var cards = document.querySelectorAll(".suggestion");
-    cards.forEach(function (card) {
-      var fits = (!country.value || card.dataset.country === country.value) &&
-                 (!city.value || card.dataset.city === city.value);
+    document.querySelectorAll(".suggestion").forEach(function (card) {
+      var fits = countryFits(card.dataset.country) && cityFits(card.dataset.city);
       card.hidden = !fits;
       if (fits) shown += 1;
     });
@@ -280,87 +424,61 @@
     if (empty) empty.hidden = shown > 0;
   }
 
-  country.addEventListener("change", function () {
-    // Only offer the chosen country's cities.
-    city.querySelectorAll("option[data-country]").forEach(function (option) {
-      option.hidden = option.disabled = Boolean(country.value) && option.dataset.country !== country.value;
-    });
-    if (city.selectedOptions[0].disabled) city.value = "";
+  // The rows of a filter's list: everything when the field is empty or holds a
+  // full name (so another one can be picked), otherwise what contains the text.
+  function filterRows(text, names, all, none) {
+    var wanted = fold(text);
+    var full = names.some(function (name) { return fold(name) === wanted; });
+    var found = names.filter(function (name) { return full || fold(name).includes(wanted); });
+    var rows = found.map(function (name) { return { value: name, label: name }; });
+    if (!wanted || full) rows.unshift({ value: "", label: all });
+    return rows.length ? rows : [{ label: none }];
+  }
+
+  // A city left over from another country would hide every museum.
+  function dropForeignCity() {
+    var wanted = fold(city.value);
+    if (wanted && !citiesOffered().some(function (name) { return fold(name).includes(wanted); })) {
+      city.value = "";
+    }
+    filterSuggestions();
+  }
+
+  combobox(country, function (text) {
+    return filterRows(text, countries, "All countries", "No country matches that.");
+  }, function (value) {
+    country.value = value;
+    dropForeignCity();
+  });
+  combobox(city, function (text) {
+    return filterRows(text, citiesOffered(), "All cities", "No city matches that.");
+  }, function (value) {
+    city.value = value;
     filterSuggestions();
   });
-  city.addEventListener("change", filterSuggestions);
+  country.addEventListener("input", filterSuggestions);
+  country.addEventListener("blur", dropForeignCity);
+  city.addEventListener("input", filterSuggestions);
 
   // --- Adding by typing ------------------------------------------------------
 
-  // "Resistência" matches "resistencia".
-  function fold(text) {
-    return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
-  }
-
-  function closeMatches() {
-    matches.hidden = true;
-    search.setAttribute("aria-expanded", "false");
-  }
-
-  function highlight(index) {
-    var items = matches.querySelectorAll("li[data-id]");
-    if (!items.length) return;
-    active = (index + items.length) % items.length;
-    items.forEach(function (item, i) {
-      item.setAttribute("aria-selected", i === active ? "true" : "false");
-    });
-    items[active].scrollIntoView({ block: "nearest" });
-  }
-
-  // Searches every museum not yet in the plan, whatever the filters say.
-  function showMatches() {
-    var words = fold(search.value).split(/\s+/).filter(Boolean);
-    matches.textContent = "";
-    if (!words.length) { closeMatches(); return; }
-
+  // Searches the names of every museum not yet in the plan, whatever the filters say.
+  combobox(search, function (text) {
+    var words = fold(text).split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    var rows = [];
     document.querySelectorAll(".suggestion").forEach(function (card) {
-      var text = fold(card.dataset.name + " " + card.dataset.city);
-      if (!words.every(function (w) { return text.includes(w); })) return;
-      var item = document.createElement("li");
-      item.setAttribute("role", "option");
-      item.dataset.id = card.value;      // "add:<museum id>"
-      item.textContent = card.dataset.name + " · " + card.dataset.city;
-      matches.appendChild(item);
+      var name = fold(card.dataset.name);
+      if (!words.every(function (w) { return name.includes(w); })) return;
+      rows.push({
+        value: card.value,           // "add:<museum id>"
+        label: card.dataset.name + " (" + card.dataset.city + ")"
+      });
     });
-    if (!matches.children.length) {
-      var none = document.createElement("li");
-      none.textContent = "No museum to add matches that.";
-      matches.appendChild(none);
-    }
-    matches.hidden = false;
-    search.setAttribute("aria-expanded", "true");
-    highlight(0);
-  }
-
-  function addMatch(item) {
-    if (!item || !item.dataset.id || busy()) return;
+    return rows.length ? rows : [{ label: "No museum to add matches that." }];
+  }, function (action) {
+    if (busy()) return;
     search.value = "";
-    closeMatches();
-    send(item.dataset.id);
-  }
-
-  search.addEventListener("input", showMatches);
-  search.addEventListener("focus", showMatches);
-  search.addEventListener("blur", closeMatches);
-  search.addEventListener("keydown", function (e) {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      highlight(active + (e.key === "ArrowDown" ? 1 : -1));
-    } else if (e.key === "Enter") {
-      e.preventDefault();          // don't submit the form
-      if (!matches.hidden) addMatch(matches.querySelector('li[aria-selected="true"]'));
-    } else if (e.key === "Escape") {
-      closeMatches();
-    }
-  });
-  // mousedown, not click: it comes before the input loses focus.
-  matches.addEventListener("mousedown", function (e) {
-    e.preventDefault();
-    addMatch(e.target.closest("li"));
+    send(action);
   });
 })();

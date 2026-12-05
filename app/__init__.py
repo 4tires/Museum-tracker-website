@@ -4,6 +4,7 @@ from sqlalchemy.engine import Engine
 
 from config import Config
 
+from .countries import country_name
 from .extensions import csrf, db, migrate, security
 
 
@@ -20,6 +21,7 @@ def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+    app.add_template_filter(country_name)
 
     db.init_app(app)
     migrate.init_app(app, db)

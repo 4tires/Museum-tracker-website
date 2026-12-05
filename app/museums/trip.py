@@ -19,6 +19,11 @@ Days
     A museum without a chosen day gets the cheapest one with everything ticked
     on: among equally good days, the first where the visit fits with the others.
 
+Order
+    The visits of a day happen in the order of the user's list, which they can
+    rearrange, with the travel time between one museum and the next (5 minutes
+    unless set; it belongs to the pair of museums, whichever comes first).
+
 Times
     Every visit has an entry and an exit inside the opening hours (visit_time.py).
     Duration, in order of preference: what the user typed; otherwise the museum's
@@ -36,6 +41,7 @@ Holidays
     country (see holidays.py).
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -53,10 +59,10 @@ from .tickets import (
     _ticket_policy, _time_window, _validity_key, audience_text,
 )
 from .visit_time import (
-    MAX_MINUTES, MAX_PERCENT, MIN_MINUTES, MIN_PERCENT, MODES,
+    MAX_MINUTES, MAX_PERCENT, MAX_TRAVEL_MINUTES, MIN_MINUTES, MIN_PERCENT, MODES,
+    TRAVEL_MINUTES,
     Estimate, clock, estimate, fit, periods_of, suggest, visit_minutes,
 )
-from .visitor_info import duration_text
 
 MAX_MUSEUMS = 12
 MAX_DAYS = 14
@@ -90,6 +96,8 @@ class TripInput:
     percents: dict[int, int] = field(default_factory=dict)
     durations: dict[int, int] = field(default_factory=dict)     # minutes the user typed
     entries: dict[int, int] = field(default_factory=dict)       # entry the user set, minutes after midnight
+    # Travel minutes between two museums, keyed by travel_pair(); default ones left out.
+    travels: dict[tuple[int, int], int] = field(default_factory=dict)
     # The pass being tried on: (pass id, validity value, validity unit).
     try_pass: Optional[tuple[int, int, str]] = None
     try_start: Optional[datetime] = None                        # absent = the best start
@@ -128,6 +136,14 @@ def _time_of_day(raw) -> Optional[int]:
     except ValueError:
         return None
     return value.hour * 60 + value.minute
+
+
+def travel_pair(a: int, b: int) -> tuple[int, int]:
+    return (min(a, b), max(a, b))
+
+
+def _travel(trip: TripInput, a: int, b: int) -> int:
+    return trip.travels.get(travel_pair(a, b), TRAVEL_MINUTES)
 
 
 def parse_trip(args, today: date) -> TripInput:
@@ -169,6 +185,14 @@ def parse_trip(args, today: date) -> TripInput:
         entry = _time_of_day(args.get(f"in_{mid}"))
         if entry is not None:
             trip.entries[mid] = entry
+
+    for key in args:
+        found = re.fullmatch(r"travel_(\d+)_(\d+)", key)
+        minutes = args.get(key) or ""
+        if found and minutes.isdigit():
+            a, b = int(found[1]), int(found[2])
+            if a in trip.museum_ids and b in trip.museum_ids and int(minutes) != TRAVEL_MINUTES:
+                trip.travels[travel_pair(a, b)] = min(int(minutes), MAX_TRAVEL_MINUTES)
 
     if args.get("mode") in MODES:
         trip.mode = args["mode"]
@@ -214,6 +238,8 @@ def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
             params[f"dur_{mid}"] = [str(trip.durations[mid])]
         if mid in trip.entries:
             params[f"in_{mid}"] = [clock(trip.entries[mid])]
+    for (a, b), minutes in trip.travels.items():
+        params[f"travel_{a}_{b}"] = [str(minutes)]
     if trip.mode != "rec":
         params["mode"] = [trip.mode]
     if trip.percent != 100:
@@ -230,18 +256,26 @@ def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
 
 
 def apply_action(trip: TripInput, action: str) -> bool:
-    """Apply "add:<id>", "remove:<id>" or "update". Returns True when `action` was one of them."""
+    """Apply "add:<id>", "remove:<id>", "up:<id>", "down:<id>" or "update".
+    Returns True when `action` was one of them."""
     if action == "update":
         return True
     verb, _, raw = action.partition(":")
-    if verb not in ("add", "remove") or not raw.isdigit():
+    if verb not in ("add", "remove", "up", "down") or not raw.isdigit():
         return False
     mid = int(raw)
     if verb == "add":
         if mid not in trip.museum_ids and len(trip.museum_ids) < MAX_MUSEUMS:
             trip.museum_ids.append(mid)
-    elif mid in trip.museum_ids:
+    elif verb in ("up", "down") and mid in trip.museum_ids:
+        here = trip.museum_ids.index(mid)
+        there = here - 1 if verb == "up" else here + 1
+        if 0 <= there < len(trip.museum_ids):
+            other = trip.museum_ids[there]
+            trip.museum_ids[here], trip.museum_ids[there] = other, mid
+    elif verb == "remove" and mid in trip.museum_ids:
         trip.museum_ids.remove(mid)
+        trip.travels = {pair: m for pair, m in trip.travels.items() if mid not in pair}
         for per_museum in (trip.chosen, trip.days, trip.picks, trip.modes,
                            trip.percents, trip.durations, trip.entries):
             per_museum.pop(mid, None)
@@ -328,6 +362,10 @@ class MuseumResult:
     inherited_mode: str = "rec"                   # what the day or trip says
     inherited_percent: int = 100
     time_notes: list[str] = field(default_factory=list)
+    # The visit before this one on the same day, and the travel time from there.
+    previous: object = None                       # its Museum; None for the day's first
+    travel: int = TRAVEL_MINUTES
+    travel_key: str = ""                          # the form field holding the travel time
     # Working data for the later steps.
     current: list = field(default_factory=list)
     selected: set = field(default_factory=set)
@@ -345,10 +383,6 @@ class MuseumResult:
     @property
     def minutes(self) -> int:
         return 0 if self.entry is None else self.exit - self.entry
-
-    @property
-    def length_text(self) -> str:
-        return duration_text(self.minutes)
 
 
 @dataclass
@@ -820,28 +854,44 @@ def _is_visit(result: MuseumResult) -> bool:
 
 
 def _place_day(visits: list, trip: TripInput, tr: Traveller) -> bool:
-    """Entry and exit for the visits of one day. The user's own entries go first;
-    the rest fill the gaps, earliest closing first. True when they all fit."""
-    for r in visits:
-        r.entry, r.exit, r.time_notes = None, None, []
-    busy = []
-    for r in visits:
-        if r.museum.id in trip.entries:
-            _place(r, fit(r.periods, trip.entries[r.museum.id], r.wanted_minutes))
-            busy.append((r.entry, r.exit))
-    free = [r for r in visits if r.entry is None]
-    free.sort(key=lambda r: (r.periods[-1][1], r.periods[0][0]) if r.periods else (24 * 60, 0))
-    for r in free:
-        _place(r, suggest(r.periods, r.wanted_minutes, busy, _entry_window(r, trip, tr)))
-        busy.append((r.entry, r.exit))
+    """Entry and exit for the visits of one day, in the order of the user's list.
+    The user's own entries go first; the rest follow one another around them.
+    True when they all fit."""
+    visits = sorted(visits, key=lambda r: trip.museum_ids.index(r.museum.id))
 
-    fits = not any(r.time_notes for r in free)
-    for r in visits:
-        clashes = [o.museum.name for o in visits
-                   if o is not r and r.entry < o.exit and o.entry < r.exit]
-        if clashes:
-            fits = False
-            r.time_notes.append(f"Overlaps with {', '.join(clashes)}.")
+    # If waiting for a cheaper entry time pushes a later visit out, try without.
+    for use_windows in (True, False):
+        for r in visits:
+            r.entry, r.exit, r.time_notes = None, None, []
+        for r in visits:
+            if r.museum.id in trip.entries:
+                _place(r, fit(r.periods, trip.entries[r.museum.id], r.wanted_minutes))
+        for i, r in enumerate(visits):
+            if r.entry is not None:
+                continue
+            mid = r.museum.id
+            busy = [(o.entry, o.exit, _travel(trip, mid, o.museum.id))
+                    for o in visits if o.entry is not None]
+            earliest = (visits[i - 1].exit + _travel(trip, visits[i - 1].museum.id, mid)) if i else 0
+            later = next((o for o in visits[i + 1:] if o.entry is not None), None)
+            latest_leave = later.entry - _travel(trip, mid, later.museum.id) if later else None
+            window = _entry_window(r, trip, tr) if use_windows else (None, None)
+            slot = suggest(r.periods, r.wanted_minutes, busy, window, earliest, latest_leave)
+            # No room for all of it: keep its place in the order and cut it short,
+            # as long as the museum can still be entered by then.
+            if slot.entry < earliest and any(earliest <= latest for _, _, latest in r.periods):
+                slot = fit(r.periods, earliest, r.wanted_minutes)
+            _place(r, slot)
+        late = [(before, r) for before, r in zip(visits, visits[1:])
+                if r.entry < before.exit + _travel(trip, before.museum.id, r.museum.id)]
+        fits = not late and not any(r.time_notes for r in visits if r.museum.id not in trip.entries)
+        if fits:
+            break
+
+    for before, r in late:
+        r.time_notes.append(
+            f"Doesn't fit after {before.museum.name} with {_travel(trip, before.museum.id, r.museum.id)} "
+            "min of travel: change the order, the times or the day.")
     return fits
 
 
@@ -1059,7 +1109,7 @@ def _move_into(result: MuseumResult, results: list, pass_id: int, window: Window
         if cell.closed or cell.missing > missing_now or part is None:
             continue
         opening = _opening_of_day(result.museum, result.current, result.selected, cell.date)[1]
-        busy = [(o.entry, o.exit) for o in results
+        busy = [(o.entry, o.exit, TRAVEL_MINUTES) for o in results
                 if o is not result and o.entry is not None and o.day == cell.date]
         entry = suggest(periods_of(opening), result.wanted_minutes, busy, part).entry
         if not window.covers(cell.date, entry) or not _takes_pass(result, pass_id, tr, cell.date, entry):
@@ -1172,6 +1222,15 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
     _schedule(trip, tr, results, medians)
     for result in results:
         _finish(result, trip, tr)
+    last_of_day: dict[date, object] = {}
+    for r in results:                          # in the user's order
+        if r.entry is None:
+            continue
+        r.previous = last_of_day.get(r.day)
+        if r.previous:
+            a, b = travel_pair(r.previous.id, r.museum.id)
+            r.travel, r.travel_key = _travel(trip, a, b), f"travel_{a}_{b}"
+        last_of_day[r.day] = r.museum
 
     def totals_of(plans) -> dict[str, Decimal]:
         totals: dict[str, Decimal] = {}

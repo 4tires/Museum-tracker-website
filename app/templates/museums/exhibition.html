@@ -15,7 +15,7 @@
         <h1>{{ exhibition.name }}</h1>
         <p class="museum-location">
           <a href="{{ url_for('museums.museum', museum_id=museum.id) }}">{{ museum.name }}</a>
-          · {{ museum.city }}, {{ museum.country }}
+          · {{ museum.city }}, {{ museum.country | country_name }}
         </p>
         <dl class="museum-details">
           <dt>Type</dt>
