@@ -232,11 +232,26 @@ body {
 .suggestion-place { font-size: 0.75rem; color: #666; }
 .suggestion-add { margin-top: auto; padding-bottom: 0.4rem !important; font-size: 0.8rem; color: #1a56a0; }
 .link-button { font: inherit; background: none; border: 0; color: #1a56a0; text-decoration: underline; cursor: pointer; padding: 0 0.25rem; }
-.trip-museum { border: 1px solid #ddd; border-radius: 0.5rem; padding: 0.75rem 1rem; margin-bottom: 1rem; }
-.trip-museum h4 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
-.trip-museum-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; margin-bottom: 0.5rem; }
-.trip-museum-head h3 { margin: 0; }
-.trip-cost { margin-left: auto; font-weight: 700; font-size: 1.2rem; }
+.trip-museum { position: relative; border: 1px solid #ddd; border-radius: 0.5rem; margin-bottom: 0.6rem; }
+.trip-museum h5 { margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+/* Card header: ✕ on the left and ↑↓ on the right lie over the summary's padding. */
+.trip-card > summary { display: block; list-style: none; cursor: pointer; padding: 0.55rem 0.75rem 0.55rem 3rem; border-radius: 0.5rem; }
+.trip-card > summary::-webkit-details-marker { display: none; }
+.trip-card > summary:hover { background: #f8f8f8; }
+.trip-card > summary:focus-visible { outline: 2px solid #4a90d9; outline-offset: -2px; }
+.movable .trip-card > summary { padding-right: 5rem; }
+.trip-card-top { display: flex; gap: 0.5rem; align-items: baseline; }
+.trip-card-name { flex: 1; min-width: 0; }
+.trip-card-name h4 { display: inline; margin: 0; font-size: 1.05rem; }
+.trip-card-name h4::before { content: "▸"; display: inline-block; width: 1em; color: #666; }
+.trip-card[open] .trip-card-name h4::before { content: "▾"; }
+.trip-card-line { display: block; font-size: 0.85rem; margin-top: 0.15rem; }
+.trip-card-body { padding: 0.5rem 0.75rem 0.6rem; border-top: 1px solid #eee; }
+.trip-page-link { margin: 0 0 0.5rem; font-size: 0.85rem; }
+.trip-remove { position: absolute; z-index: 1; top: 0.5rem; left: 0.5rem; width: 1.9rem; height: 1.9rem; padding: 0; font: inherit; line-height: 1; color: #b3261e; background: #fdeceb; border: 1px solid #e5b4b0; border-radius: 50%; cursor: pointer; }
+.trip-remove:hover { color: #fff; background: #b3261e; border-color: #b3261e; }
+.trip-remove:focus-visible { outline: 2px solid #4a90d9; outline-offset: 2px; }
+.trip-cost { font-weight: 700; font-size: 1.1rem; white-space: nowrap; }
 .trip-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
 .trip-chip { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.65rem; border: 1px solid #ccc; border-radius: 1rem; font-size: 0.85rem; cursor: pointer; }
 .trip-chip:has(input:checked) { border-color: #222; background: #f4f4f4; }
@@ -259,15 +274,14 @@ body {
 .trip-choice > span:not(.trip-price), .trip-others li > span:first-child { flex: 1; }
 .trip-choice small, .trip-others small { display: block; color: #666; }
 .trip-others { list-style: none; margin: 0; padding: 0; color: #555; }
-.trip-museum summary { cursor: pointer; padding: 0.3rem 0; }
-.trip-museum summary .link-button { font-size: 0.85rem; }
+.trip-tickets summary { cursor: pointer; padding: 0.3rem 0; }
+.trip-tickets summary .link-button { font-size: 0.85rem; }
 .trip-holiday { padding: 0 0.4rem; border-radius: 0.25rem; background: #fff1cc; font-size: 0.85rem; }
 .tag { padding: 0 0.35rem; border-radius: 0.25rem; background: #e3f3e5; color: #1c6b2a; font-size: 0.75rem; font-style: normal; }
 .trip-price { font-weight: 600; white-space: nowrap; }
-.trip-day-title { margin: 0.75rem 0 0.25rem; font-size: 1rem; }
+.trip-day { margin-bottom: 1.5rem; }
 .trip-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 1rem; background: #fff; border: 1px solid #222; border-radius: 0.5rem 0.5rem 0 0; }
 .trip-bar[hidden] { display: none; }
-.trip-itinerary tbody th { white-space: normal; }
 .trip-grand { font-size: 1.4rem; margin-left: 0.35rem; }
 .trip-updating { opacity: 0.6; }
 .day.in-pass { background: #eaf2fd; }
@@ -280,15 +294,26 @@ body {
 .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .stepper button { align-self: stretch; font: inherit; width: 2rem; border: 1px solid #ccc; border-radius: 0.3rem; background: #fff; cursor: pointer; }
 .visit-info { margin: 0.2rem 0; }
-.trip-travel { margin: -0.4rem 0 0.6rem; padding-left: 1rem; font-size: 0.85rem; color: #555; }
+.trip-travel { margin: 0 0 0.6rem; padding-left: 1rem; font-size: 0.85rem; color: #555; }
 .trip-travel label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .trip .trip-travel input { width: 3.5rem; font: inherit; padding: 0.2rem 0.3rem; }
-.trip-move { display: flex; gap: 0.2rem; align-self: center; }
-.trip-move button { font: inherit; width: 1.9rem; border: 1px solid #ccc; border-radius: 0.3rem; background: #fff; cursor: pointer; }
+.trip-move { position: absolute; z-index: 1; top: 0.5rem; right: 0.5rem; display: flex; gap: 0.2rem; }
+.trip-move button { font: inherit; width: 1.9rem; height: 1.9rem; border: 1px solid #ccc; border-radius: 0.3rem; background: #fff; cursor: pointer; }
 .trip-move button:disabled { opacity: 0.35; cursor: default; }
-.trip-day-head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; margin-top: 0.75rem; }
-.trip-day-head h3 { margin: 0 auto 0 0; }
-.trip-when { width: 7rem; white-space: nowrap; font-weight: 600; }
+.trip-day-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; margin-bottom: 0.6rem; padding-bottom: 0.4rem; border-bottom: 2px solid #222; }
+.trip-day-head h3 { margin: 0 auto 0 0; font-size: 1.15rem; }
+/* "Based on" and "Pace" as icon buttons */
+.choice { margin: 0; padding: 0; border: 0; min-width: 0; }
+.choice legend { padding: 0; margin-bottom: 0.15rem; font-size: 0.8rem; font-weight: 600; }
+.choice-current { font-weight: 400; }
+.choice-row { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.choice .choice-option { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; box-sizing: border-box; min-width: 2.25rem; height: 2.25rem; padding: 0 0.45rem; border: 1px solid #ccc; border-radius: 0.4rem; background: #fff; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+.choice-option:hover { border-color: #222; }
+.choice-option:has(input:checked) { background: #222; border-color: #222; color: #fff; }
+.choice .choice-option.inherited { border: 2px dashed #222; background: #eee; }
+.choice-option:has(input:focus-visible) { outline: 2px solid #4a90d9; outline-offset: 2px; }
+.choice .choice-reset:has(input:checked) { display: none; }
+.icon { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pass-list { list-style: none; margin: 0; padding: 0; }
 .pass-list > li { border-top: 1px solid #eee; padding: 0.4rem 0.5rem; }
 .pass-list > li.best-option { background: #eef7ee; }

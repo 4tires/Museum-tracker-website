@@ -256,11 +256,14 @@ def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
 
 
 def apply_action(trip: TripInput, action: str) -> bool:
-    """Apply "add:<id>", "remove:<id>", "up:<id>", "down:<id>" or "update".
+    """Apply "add:<id>", "remove:<id>", "up:<id>:<other>", "down:<id>:<other>" or
+    "update". Up and down trade places with `other`, the neighbour on the same
+    day, which need not be next to it in the list.
     Returns True when `action` was one of them."""
     if action == "update":
         return True
     verb, _, raw = action.partition(":")
+    raw, _, raw_other = raw.partition(":")
     if verb not in ("add", "remove", "up", "down") or not raw.isdigit():
         return False
     mid = int(raw)
@@ -268,10 +271,9 @@ def apply_action(trip: TripInput, action: str) -> bool:
         if mid not in trip.museum_ids and len(trip.museum_ids) < MAX_MUSEUMS:
             trip.museum_ids.append(mid)
     elif verb in ("up", "down") and mid in trip.museum_ids:
-        here = trip.museum_ids.index(mid)
-        there = here - 1 if verb == "up" else here + 1
-        if 0 <= there < len(trip.museum_ids):
-            other = trip.museum_ids[there]
+        other = int(raw_other) if raw_other.isdigit() else None
+        if other in trip.museum_ids:
+            here, there = trip.museum_ids.index(mid), trip.museum_ids.index(other)
             trip.museum_ids[here], trip.museum_ids[there] = other, mid
     elif verb == "remove" and mid in trip.museum_ids:
         trip.museum_ids.remove(mid)
@@ -416,20 +418,9 @@ class Trial:
 
 
 @dataclass
-class Visit:
-    museum_id: int
-    name: str
-    entry: str                  # "" when there is no timed visit
-    exit: str
-    hours: str
-    price: str
-    via_pass: str
-
-
-@dataclass
 class TripDay:
     date: date
-    visits: list[Visit]
+    museums: list[MuseumResult]     # in the order of the user's list
     mode: str                   # the day's own setting, "" = the trip's
     percent: Optional[int]
 
@@ -1290,12 +1281,9 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
         by_day.setdefault(r.day, []).append(r)
     itinerary = []
     for d, visits in sorted(by_day.items()):
-        visits.sort(key=lambda r: (r.entry is None, r.entry or 0))
         itinerary.append(TripDay(
             date=d,
-            visits=[Visit(r.museum.id, r.museum.name, r.entry_text, r.exit_text,
-                          next(c.hours for c in r.days if c.selected),
-                          r.plan.cost_text if r.plan else "—", r.via_pass) for r in visits],
+            museums=visits,
             mode=trip.day_modes.get(d, ""),
             percent=trip.day_percents.get(d),
         ))

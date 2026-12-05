@@ -1,29 +1,88 @@
 {% extends "base.html" %}
 {% from "macros.html" import note %}
 
-{# "Recommended / median" and "percentage" selects, used for the trip, a day and
-   a museum. An empty value means "what the level above says". #}
-{% macro mode_select(name, id, level, chosen, default_label=none, estimate=none) %}
+{# The trip-wide "Duration based on" and "Pace" selects. Days and museums use
+   the icon controls below. #}
+{% macro mode_select(name, id, level, chosen) %}
   <select name="{{ name }}" id="{{ id }}" data-level="{{ level }}" data-kind="mode">
-    {% if default_label %}<option value="">Default ({{ default_label }})</option>{% endif %}
     {% for key, label in modes.items() %}
-      <option value="{{ key }}"{% if chosen == key %} selected{% endif %}>{{ label }}
-        {%- if estimate %}
-          {%- if key == "rec" %} · {{ duration_text(estimate.recommended) if estimate.has_recommended else "none given" }}
-          {%- else %} · {{ duration_text(estimate.median) if estimate.has_median else "no visits yet" }}{% endif %}
-        {%- endif %}</option>
+      <option value="{{ key }}"{% if chosen == key %} selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
 {% endmacro %}
 
-{% macro percent_select(name, id, level, chosen, default_label=none) %}
+{% macro percent_select(name, id, level, chosen) %}
   <select name="{{ name }}" id="{{ id }}" data-level="{{ level }}" data-kind="pct">
-    {% if default_label %}<option value="">Default ({{ default_label }}%)</option>{% endif %}
-    {% for value in (percents | list + ([chosen] if chosen else [])) | unique | sort %}
+    {% for value in (percents | list + [chosen]) | unique | sort %}
       <option value="{{ value }}"{% if chosen == value %} selected{% endif %}>{{ value }}%
         {%- if value == 75 %} · brisk{% elif value == 150 %} · in depth{% endif %}</option>
     {% endfor %}
   </select>
+{% endmacro %}
+
+{% macro icon(key) %}
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    {%- if key == "rec" %}<path d="M3 9l9-5 9 5zM5 20h14M6.5 12v5M12 12v5M17.5 12v5"/>
+    {%- elif key == "med" %}<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.6-5.8 6-5.8s6 2.3 6 5.8M15.5 5.2a3 3 0 010 5.8M17.5 14.6c2.1.7 3.5 2.6 3.5 5.4"/>
+    {%- elif key == 75 %}<path d="M13 3L5 13.5h6L10 21l9-11h-6.5z"/>
+    {%- elif key == 100 %}<circle cx="13" cy="4.5" r="2"/><path d="M12 8.5l-1.5 6.5 3.5 2.5 1 4.5M10.5 15L8 21M12 8.5L8.5 10.5 7.5 14M12.5 10l2.5 2.5 3 1"/>
+    {%- else %}<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l6 6"/>{% endif -%}
+  </svg>
+{% endmacro %}
+
+{# "Based on" or "Pace" of a day or a museum, as a row of icon radio buttons.
+   chosen: this level's own setting, empty = what the level above says
+   (`inherited`), which is then outlined. The ↺ radio (value "") goes back to
+   that, and only shows once there is something to go back from.
+   options: (value, name, icon key or none to show the name, extra text). #}
+{% macro choice(title, name, id, level, kind, options, chosen, inherited) %}
+  {% set current = chosen or inherited %}
+  <fieldset class="choice">
+    <legend>{{ title }}:
+      <span class="choice-current">{% for value, label, key, extra in options if value == current %}{{ label }}{% endfor %}
+        {%- if not chosen %} <span class="muted">(default)</span>{% endif %}</span></legend>
+    <div class="choice-row">
+      {% for value, label, key, extra in options %}
+        {% set text = label ~ (" · " ~ extra if extra else "") %}
+        <label class="choice-option{% if not chosen and value == inherited %} inherited{% endif %}" title="{{ text }}">
+          <input type="radio" class="visually-hidden" name="{{ name }}" id="{{ id }}-{{ value }}" value="{{ value }}"
+                 data-level="{{ level }}" data-kind="{{ kind }}" aria-label="{{ text }}"{% if chosen == value %} checked{% endif %}>
+          {% if key %}{{ icon(key) }}{% else %}<span>{{ label }}</span>{% endif %}
+          {% if extra %}<small aria-hidden="true">{{ extra }}</small>{% endif %}
+        </label>
+      {% endfor %}
+      <label class="choice-option choice-reset" title="Back to the default">
+        <input type="radio" class="visually-hidden" name="{{ name }}" id="{{ id }}-default" value=""
+               data-level="{{ level }}" data-kind="{{ kind }}" aria-label="Default"{% if not chosen %} checked{% endif %}>
+        <span aria-hidden="true">↺</span>
+      </label>
+    </div>
+  </fieldset>
+{% endmacro %}
+
+{% macro mode_choice(name, id, level, chosen, inherited, estimate=none) %}
+  {% set options = [] %}
+  {% for key, label in modes.items() %}
+    {% set extra = "" %}
+    {% if estimate and key == "rec" %}
+      {% set extra = duration_text(estimate.recommended) if estimate.has_recommended else "none given" %}
+    {% elif estimate %}
+      {% set extra = duration_text(estimate.median) if estimate.has_median else "no visits yet" %}
+    {% endif %}
+    {% set _ = options.append((key, label, key, extra)) %}
+  {% endfor %}
+  {{ choice("Based on", name, id, level, "mode", options, chosen, inherited) }}
+{% endmacro %}
+
+{# Three paces. Another percentage (set for the whole trip, or in an older
+   address) gets a button of its own, so that it is shown and kept. #}
+{% macro pace_choice(name, id, level, chosen, inherited) %}
+  {% set paces = {75: "Brisk", 100: "Standard", 150: "In depth"} %}
+  {% set options = [] %}
+  {% for value in (paces | list + [chosen or inherited, inherited]) | unique | sort %}
+    {% set _ = options.append((value, paces.get(value, value ~ "%"), value if value in paces else none, "")) %}
+  {% endfor %}
+  {{ choice("Pace", name, id, level, "pct", options, chosen, inherited) }}
 {% endmacro %}
 
 {% block title %}Museum Tracker · Plan a trip{% endblock %}
@@ -117,183 +176,213 @@
     </section>
 
     <div data-refresh id="trip-museums">
-      <h2>Your museums</h2>
+      <h2>Your days</h2>
       {% if not view %}
         <p class="muted">No museums yet. Pick one above to compare its hours and your price on each day.</p>
       {% else %}
-        {% for r in view.museums %}
-          {% set mid = r.museum.id %}
-          {% if r.previous %}
-            <div class="trip-travel">
-              <label>
-                <span>Travel time from {{ r.previous.name }}</span>
-                <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
-                       min="0" max="{{ max_travel }}" value="{{ r.travel }}">
-                <span>min</span>
-              </label>
+        {% for day in view.itinerary %}
+          {% set iso = day.date.isoformat() %}
+          <section class="trip-day" aria-labelledby="day-title-{{ iso }}">
+            <div class="trip-day-head">
+              <h3 class="trip-day-title" id="day-title-{{ iso }}">{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h3>
+              {{ mode_choice("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, plan.mode) }}
+              {{ pace_choice("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}
             </div>
-          {% endif %}
-          <article class="trip-museum" data-mid="{{ mid }}" data-day="{{ r.day.isoformat() }}">
-            <header class="trip-museum-head">
-              {% if view.museums | length > 1 %}
-                <span class="trip-move">
-                  <button type="submit" id="up-{{ mid }}" name="action" value="up:{{ mid }}"
-                          aria-label="Move {{ r.museum.name }} up"{% if loop.first %} disabled{% endif %}>↑</button>
-                  <button type="submit" id="down-{{ mid }}" name="action" value="down:{{ mid }}"
-                          aria-label="Move {{ r.museum.name }} down"{% if loop.last %} disabled{% endif %}>↓</button>
-                </span>
-              {% endif %}
-              <h3><a href="{{ url_for('museums.museum', museum_id=mid) }}">{{ r.museum.name }}</a></h3>
-              <span class="muted">{{ r.museum.city }}</span>
-              <button type="submit" name="action" value="remove:{{ mid }}" class="link-button">Remove</button>
-              {% if r.via_pass %}<em class="tag">with {{ r.via_pass }}</em>{% endif %}
-              <span class="trip-cost">{{ r.plan.cost_text if r.plan else "—" }}</span>
-            </header>
 
-            {% if r.choose %}
-              <div class="trip-chips" role="group" aria-label="Exhibitions">
-                <input type="hidden" name="exs_{{ mid }}" value="1">
-                {% for e, ticked in r.exhibitions %}
-                  <label class="trip-chip">
-                    <input type="checkbox" id="ex-{{ e.id }}" name="ex_{{ mid }}" value="{{ e.id }}"{% if ticked %} checked{% endif %}>
-                    <span>{{ e.name }}{% if not e.is_permanent %} <span class="muted">(temporary)</span>{% endif %}</span>
+            {# In the order of the user's list; ↑ and ↓ trade places within the day. #}
+            {% for r in day.museums %}
+              {% set mid = r.museum.id %}
+              {% if r.previous %}
+                <div class="trip-travel">
+                  <label>
+                    <span>Travel time from {{ r.previous.name }}</span>
+                    <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
+                           min="0" max="{{ max_travel }}" value="{{ r.travel }}">
+                    <span>min</span>
                   </label>
-                {% endfor %}
-              </div>
-            {% endif %}
-
-            {# One tile per day to compare; a single day needs no tiles.
-               data-auto marks the suggested day: trip.js leaves it out of the
-               address, so the suggestion can still change. #}
-            {% if r.days | length > 1 %}
-              <div class="day-grid" role="radiogroup" aria-label="Visit day">
-                {% for c in r.days %}
-                  <label class="day{% if c.closed %} closed{% endif %}{% if c.selected %} selected{% endif %}{% if c.in_pass %} in-pass{% endif %}"{% if c.holiday %} title="{{ c.holiday }}"{% endif %}>
-                    <input type="radio" class="visually-hidden" id="day-{{ mid }}-{{ c.date.isoformat() }}"
-                           name="day_{{ mid }}" value="{{ c.date.isoformat() }}"
-                           {% if c.selected %}checked{% endif %}{% if c.selected and not r.day_picked %} data-auto{% endif %}{% if c.closed %} disabled{% endif %}>
-                    <span class="day-name">{{ c.date.strftime("%a") }} {{ c.date.day }} {{ c.date.strftime("%b") }}</span>
-                    {% if c.holiday %}<span class="day-hint">Holiday</span>{% endif %}
-                    <span class="day-hours{% if c.longest %} longest{% endif %}">{{ c.hours }}</span>
-                    <span class="day-bar" aria-hidden="true">
-                      {% for left, width in c.bars %}<i style="left: {{ left }}%; width: {{ width }}%"></i>{% endfor %}
-                    </span>
-                    <span class="day-price{% if c.cheapest or c.price == 'Free' %} cheapest{% endif %}">{{ c.price }}</span>
-                    {% if c.hint %}<span class="day-hint">{{ c.hint }}</span>{% endif %}
-                  </label>
-                {% endfor %}
-              </div>
-            {% else %}
-              <input type="hidden" name="day_{{ mid }}" value="{{ r.day.isoformat() }}" data-auto>
-            {% endif %}
-
-            {% set chosen = r.days | selectattr("selected") | first %}
-            <p class="trip-chosen">
-              <strong>{{ r.day.strftime("%a") }} {{ r.day.day }} {{ r.day.strftime("%b") }}</strong>
-              {% if chosen.holiday %}<span class="trip-holiday">{{ chosen.holiday }}</span>{% endif %}
-              {% for h in r.hours %}
-                {% if not loop.first %}<br>{% endif %}
-                · {% if h.where %}{{ h.where }}: {% endif %}{{ h.text }}{{ note(h.notes) }}
-                {% if h.last_entry %}<span class="muted">(last entry {{ h.last_entry }})</span>{% endif %}
-              {% endfor %}
-            </p>
-
-            {# What the user asked for travels in hidden fields; the visible ones show
-               what that comes to within the opening hours (see trip.js). #}
-            <input type="hidden" name="in_{{ mid }}" id="set-in-{{ mid }}" value="{{ '%02d:%02d' % (plan.entries[mid] // 60, plan.entries[mid] % 60) if mid in plan.entries else '' }}">
-            <input type="hidden" name="dur_{{ mid }}" id="set-dur-{{ mid }}" value="{{ plan.durations.get(mid, '') }}">
-            {% if r.entry is not none %}
-              <div class="visit-time">
-                <label>
-                  <span>Arrive</span>
-                  <input type="time" id="in-{{ mid }}" data-time="in" value="{{ r.entry_text }}">
-                </label>
-                <label>
-                  <span>Leave</span>
-                  <input type="time" id="out-{{ mid }}" data-time="out" value="{{ r.exit_text }}">
-                </label>
-                <div class="visit-length" role="group" aria-labelledby="dur-label-{{ mid }}">
-                  <span id="dur-label-{{ mid }}">Duration</span>
-                  <span class="stepper">
-                    <button type="button" id="less-{{ mid }}" data-step="-15" aria-label="15 minutes less">−</button>
-                    <input type="number" id="durh-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes // 60 }}" aria-label="Hours">
-                    <span aria-hidden="true">h</span>
-                    <input type="number" id="durm-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes % 60 }}" aria-label="Minutes">
-                    <span aria-hidden="true">min</span>
-                    <button type="button" id="more-{{ mid }}" data-step="15" aria-label="15 minutes more">+</button>
-                  </span>
                 </div>
-                <label>
-                  <span>Based on</span>
-                  {{ mode_select("mode_%d" % mid, "mode-%d" % mid, "museum", plan.modes.get(mid), modes[r.inherited_mode], r.estimate) }}
-                </label>
-                <label>
-                  <span>Pace</span>
-                  {{ percent_select("pct_%d" % mid, "pct-%d" % mid, "museum", plan.percents.get(mid), r.inherited_percent) }}
-                </label>
-              </div>
-              {% if r.estimate.guessed %}
-                <p class="muted visit-info"><small>No time known for {{ r.estimate.guessed | join(", ") }}: counted as 1 h each.</small></p>
               {% endif %}
-              {% for n in r.time_notes %}<p class="form-warning">{{ n }}</p>{% endfor %}
-            {% else %}
-              {% if mid in plan.modes %}<input type="hidden" name="mode_{{ mid }}" value="{{ plan.modes[mid] }}">{% endif %}
-              {% if mid in plan.percents %}<input type="hidden" name="pct_{{ mid }}" value="{{ plan.percents[mid] }}">{% endif %}
-            {% endif %}
-
-            {% for n in r.notes %}<p class="form-warning">{{ n }}</p>{% endfor %}
-
-            {% if r.options or r.pass_lines or r.other_groups %}
-              <details class="trip-tickets" id="tickets-{{ mid }}">
-                <summary>Ticket: <strong>{{ r.current_text }}</strong> <span class="link-button">change or compare</span></summary>
-
-                {# value="" means "whatever is cheapest": on its own row for a
-                   combination of tickets, otherwise on that ticket's row. #}
-                {% if r.options and not r.cheapest_ticket %}
-                  <label class="trip-choice">
-                    <input type="radio" id="pick-{{ mid }}-cheapest" name="pick_{{ mid }}" value=""{% if not r.picked %} checked{% endif %}>
-                    <span>Cheapest for what you ticked
-                      {% if r.cheapest_text %}<small>{{ r.cheapest_text }}</small>{% endif %}</span>
-                    <span class="trip-price">{{ r.cheapest.cost_text if r.cheapest else "—" }}</span>
-                  </label>
-                {% endif %}
-                {% for o in r.options %}
-                  {% set is_cheapest = o.ticket_id == r.cheapest_ticket %}
-                  <label class="trip-choice">
-                    <input type="radio" name="pick_{{ mid }}"
-                           id="pick-{{ mid }}-{{ 'cheapest' if is_cheapest else o.ticket_id }}"
-                           value="{{ '' if is_cheapest else o.ticket_id }}"
-                           {% if o.selected or (is_cheapest and not r.picked) %}checked{% endif %}>
-                    <span>{{ o.label }}{% if is_cheapest %} <em class="tag">cheapest</em>{% endif %}{{ note(o.notes) }}<small>{{ o.details | join(" · ") }}</small></span>
-                    <span class="trip-price">{{ o.price }}</span>
-                  </label>
-                {% endfor %}
-
-                {% if r.pass_lines %}
-                  <h4>With a pass</h4>
-                  <ul class="trip-others">
-                    {% for name, price, tickets in r.pass_lines %}
-                      <li><span><strong>{{ name }}</strong>{% if price %} <span class="muted">({{ price }})</span>{% endif %}<small>{{ tickets }}</small></span></li>
-                    {% endfor %}
-                  </ul>
+              <article class="trip-museum{% if day.museums | length > 1 %} movable{% endif %}" data-mid="{{ mid }}" data-day="{{ iso }}">
+                {# Remove and move sit beside the card's header, not inside it, so
+                   they never open or close the card. #}
+                <button type="submit" id="remove-{{ mid }}" name="action" value="remove:{{ mid }}" class="trip-remove"
+                        title="Remove" aria-label="Remove {{ r.museum.name }}">✕</button>
+                {% if day.museums | length > 1 %}
+                  <span class="trip-move">
+                    <button type="submit" id="up-{{ mid }}" name="action"
+                            value="up:{{ mid }}:{{ loop.previtem.museum.id if loop.previtem is defined else mid }}"
+                            aria-label="Move {{ r.museum.name }} up"{% if loop.first %} disabled{% endif %}>↑</button>
+                    <button type="submit" id="down-{{ mid }}" name="action"
+                            value="down:{{ mid }}:{{ loop.nextitem.museum.id if loop.nextitem is defined else mid }}"
+                            aria-label="Move {{ r.museum.name }} down"{% if loop.last %} disabled{% endif %}>↓</button>
+                  </span>
                 {% endif %}
 
-                {% if r.other_groups %}
-                  <h4>Other dates</h4>
-                  <ul class="trip-others">
-                    {% for heading, tickets in r.other_groups %}
-                      <li>
-                        <span><strong>{{ heading }}</strong><small>
-                          {% for o in tickets %}{{ o.label }} {{ o.price }}{{ note(o.notes) }}{% if not loop.last %}, {% endif %}{% endfor %}
-                        </small></span>
-                      </li>
-                    {% endfor %}
-                  </ul>
-                {% endif %}
-              </details>
-            {% endif %}
-          </article>
+                {# static/trip.js keeps open <details> open across updates (by id). #}
+                <details class="trip-card" id="card-{{ mid }}">
+                  <summary id="summary-{{ mid }}">
+                    <span class="trip-card-top">
+                      <span class="trip-card-name"><h4>{{ r.museum.name }}</h4> <span class="muted">{{ r.museum.city }}</span></span>
+                      <span class="trip-cost">{{ r.plan.cost_text if r.plan else "—" }}</span>
+                    </span>
+                    <span class="trip-card-line">
+                      <strong>{% if r.entry is not none %}{{ r.entry_text }}–{{ r.exit_text }}{% else %}—{% endif %}</strong>
+                      <span class="muted">Open {{ (r.days | selectattr("selected") | first).hours }}</span>
+                      {% if r.via_pass %}<em class="tag">with {{ r.via_pass }}</em>{% endif %}
+                    </span>
+                    {# Warnings stay in sight while the card is closed. #}
+                    {% if r.entry is not none %}
+                      {% for n in r.time_notes %}<span class="form-warning trip-card-line">{{ n }}</span>{% endfor %}
+                    {% endif %}
+                    {% for n in r.notes %}<span class="form-warning trip-card-line">{{ n }}</span>{% endfor %}
+                  </summary>
+
+                  <div class="trip-card-body">
+                    <p class="trip-page-link"><a href="{{ url_for('museums.museum', museum_id=mid) }}">Museum page</a></p>
+                    {% if r.choose %}
+                      <div class="trip-chips" role="group" aria-label="Exhibitions">
+                        <input type="hidden" name="exs_{{ mid }}" value="1">
+                        {% for e, ticked in r.exhibitions %}
+                          <label class="trip-chip">
+                            <input type="checkbox" id="ex-{{ e.id }}" name="ex_{{ mid }}" value="{{ e.id }}"{% if ticked %} checked{% endif %}>
+                            <span>{{ e.name }}{% if not e.is_permanent %} <span class="muted">(temporary)</span>{% endif %}</span>
+                          </label>
+                        {% endfor %}
+                      </div>
+                    {% endif %}
+
+                    {# One tile per day to compare; a single day needs no tiles.
+                       data-auto marks the suggested day: trip.js leaves it out of the
+                       address, so the suggestion can still change. #}
+                    {% if r.days | length > 1 %}
+                      <div class="day-grid" role="radiogroup" aria-label="Visit day">
+                        {% for c in r.days %}
+                          <label class="day{% if c.closed %} closed{% endif %}{% if c.selected %} selected{% endif %}{% if c.in_pass %} in-pass{% endif %}"{% if c.holiday %} title="{{ c.holiday }}"{% endif %}>
+                            <input type="radio" class="visually-hidden" id="day-{{ mid }}-{{ c.date.isoformat() }}"
+                                   name="day_{{ mid }}" value="{{ c.date.isoformat() }}"
+                                   {% if c.selected %}checked{% endif %}{% if c.selected and not r.day_picked %} data-auto{% endif %}{% if c.closed %} disabled{% endif %}>
+                            <span class="day-name">{{ c.date.strftime("%a") }} {{ c.date.day }} {{ c.date.strftime("%b") }}</span>
+                            {% if c.holiday %}<span class="day-hint">Holiday</span>{% endif %}
+                            <span class="day-hours{% if c.longest %} longest{% endif %}">{{ c.hours }}</span>
+                            <span class="day-bar" aria-hidden="true">
+                              {% for left, width in c.bars %}<i style="left: {{ left }}%; width: {{ width }}%"></i>{% endfor %}
+                            </span>
+                            <span class="day-price{% if c.cheapest or c.price == 'Free' %} cheapest{% endif %}">{{ c.price }}</span>
+                            {% if c.hint %}<span class="day-hint">{{ c.hint }}</span>{% endif %}
+                          </label>
+                        {% endfor %}
+                      </div>
+                    {% else %}
+                      <input type="hidden" name="day_{{ mid }}" value="{{ r.day.isoformat() }}" data-auto>
+                    {% endif %}
+
+                    {% set chosen = r.days | selectattr("selected") | first %}
+                    <p class="trip-chosen">
+                      <strong>{{ r.day.strftime("%a") }} {{ r.day.day }} {{ r.day.strftime("%b") }}</strong>
+                      {% if chosen.holiday %}<span class="trip-holiday">{{ chosen.holiday }}</span>{% endif %}
+                      {% for h in r.hours %}
+                        {% if not loop.first %}<br>{% endif %}
+                        · {% if h.where %}{{ h.where }}: {% endif %}{{ h.text }}{{ note(h.notes) }}
+                        {% if h.last_entry %}<span class="muted">(last entry {{ h.last_entry }})</span>{% endif %}
+                      {% endfor %}
+                    </p>
+
+                    {# What the user asked for travels in hidden fields; the visible ones show
+                       what that comes to within the opening hours (see trip.js). #}
+                    <input type="hidden" name="in_{{ mid }}" id="set-in-{{ mid }}" value="{{ '%02d:%02d' % (plan.entries[mid] // 60, plan.entries[mid] % 60) if mid in plan.entries else '' }}">
+                    <input type="hidden" name="dur_{{ mid }}" id="set-dur-{{ mid }}" value="{{ plan.durations.get(mid, '') }}">
+                    {% if r.entry is not none %}
+                      <div class="visit-time">
+                        <label>
+                          <span>Arrive</span>
+                          <input type="time" id="in-{{ mid }}" data-time="in" value="{{ r.entry_text }}">
+                        </label>
+                        <label>
+                          <span>Leave</span>
+                          <input type="time" id="out-{{ mid }}" data-time="out" value="{{ r.exit_text }}">
+                        </label>
+                        <div class="visit-length" role="group" aria-labelledby="dur-label-{{ mid }}">
+                          <span id="dur-label-{{ mid }}">Duration</span>
+                          <span class="stepper">
+                            <button type="button" id="less-{{ mid }}" data-step="-15" aria-label="15 minutes less">−</button>
+                            <input type="number" id="durh-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes // 60 }}" aria-label="Hours">
+                            <span aria-hidden="true">h</span>
+                            <input type="number" id="durm-{{ mid }}" data-time="dur" min="0" value="{{ r.minutes % 60 }}" aria-label="Minutes">
+                            <span aria-hidden="true">min</span>
+                            <button type="button" id="more-{{ mid }}" data-step="15" aria-label="15 minutes more">+</button>
+                          </span>
+                        </div>
+                        {{ mode_choice("mode_%d" % mid, "mode-%d" % mid, "museum", plan.modes.get(mid), r.inherited_mode, r.estimate) }}
+                        {{ pace_choice("pct_%d" % mid, "pct-%d" % mid, "museum", plan.percents.get(mid), r.inherited_percent) }}
+                      </div>
+                      {% if r.estimate.guessed %}
+                        <p class="muted visit-info"><small>No time known for {{ r.estimate.guessed | join(", ") }}: counted as 1 h each.</small></p>
+                      {% endif %}
+                    {% else %}
+                      {% if mid in plan.modes %}<input type="hidden" name="mode_{{ mid }}" value="{{ plan.modes[mid] }}">{% endif %}
+                      {% if mid in plan.percents %}<input type="hidden" name="pct_{{ mid }}" value="{{ plan.percents[mid] }}">{% endif %}
+                    {% endif %}
+
+                    {% if r.options or r.pass_lines or r.other_groups %}
+                      <details class="trip-tickets" id="tickets-{{ mid }}">
+                        <summary>Ticket: <strong>{{ r.current_text }}</strong> <span class="link-button">change or compare</span></summary>
+
+                        {# value="" means "whatever is cheapest": on its own row for a
+                           combination of tickets, otherwise on that ticket's row. #}
+                        {% if r.options and not r.cheapest_ticket %}
+                          <label class="trip-choice">
+                            <input type="radio" id="pick-{{ mid }}-cheapest" name="pick_{{ mid }}" value=""{% if not r.picked %} checked{% endif %}>
+                            <span>Cheapest for what you ticked
+                              {% if r.cheapest_text %}<small>{{ r.cheapest_text }}</small>{% endif %}</span>
+                            <span class="trip-price">{{ r.cheapest.cost_text if r.cheapest else "—" }}</span>
+                          </label>
+                        {% endif %}
+                        {% for o in r.options %}
+                          {% set is_cheapest = o.ticket_id == r.cheapest_ticket %}
+                          <label class="trip-choice">
+                            <input type="radio" name="pick_{{ mid }}"
+                                   id="pick-{{ mid }}-{{ 'cheapest' if is_cheapest else o.ticket_id }}"
+                                   value="{{ '' if is_cheapest else o.ticket_id }}"
+                                   {% if o.selected or (is_cheapest and not r.picked) %}checked{% endif %}>
+                            <span>{{ o.label }}{% if is_cheapest %} <em class="tag">cheapest</em>{% endif %}{{ note(o.notes) }}<small>{{ o.details | join(" · ") }}</small></span>
+                            <span class="trip-price">{{ o.price }}</span>
+                          </label>
+                        {% endfor %}
+
+                        {% if r.pass_lines %}
+                          <h5>With a pass</h5>
+                          <ul class="trip-others">
+                            {% for name, price, tickets in r.pass_lines %}
+                              <li><span><strong>{{ name }}</strong>{% if price %} <span class="muted">({{ price }})</span>{% endif %}<small>{{ tickets }}</small></span></li>
+                            {% endfor %}
+                          </ul>
+                        {% endif %}
+
+                        {% if r.other_groups %}
+                          <h5>Other dates</h5>
+                          <ul class="trip-others">
+                            {% for heading, tickets in r.other_groups %}
+                              <li>
+                                <span><strong>{{ heading }}</strong><small>
+                                  {% for o in tickets %}{{ o.label }} {{ o.price }}{{ note(o.notes) }}{% if not loop.last %}, {% endif %}{% endfor %}
+                                </small></span>
+                              </li>
+                            {% endfor %}
+                          </ul>
+                        {% endif %}
+                      </details>
+                    {% endif %}
+                  </div>
+                </details>
+              </article>
+            {% endfor %}
+          </section>
         {% endfor %}
+        <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them.</small></p>
+        {# Settings of days that have no visit right now are kept. #}
+        {% set shown = view.itinerary | map(attribute="date") | list %}
+        {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
+        {% for d, value in plan.day_percents.items() if d not in shown %}<input type="hidden" name="dpct_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
         {# Travel times of pairs that aren't next to each other right now are kept. #}
         {% set shown_travel = view.museums | map(attribute="travel_key") | list %}
         {% for pair, minutes in plan.travels.items() %}
@@ -309,36 +398,6 @@
     <div data-refresh id="trip-results">
       {% if view %}
         {% if view.unpriced %}<p class="form-warning">Not in the total: {{ view.unpriced | join(", ") }}.</p>{% endif %}
-
-        <section>
-          <h2>Your days</h2>
-          {% for day in view.itinerary %}
-            {% set iso = day.date.isoformat() %}
-            <div class="trip-day-head">
-              <h3 class="trip-day-title">{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h3>
-              <label><span class="visually-hidden">Duration based on, this day</span>
-                {{ mode_select("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, modes[plan.mode]) }}</label>
-              <label><span class="visually-hidden">Pace this day</span>
-                {{ percent_select("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}</label>
-            </div>
-            <table class="ticket-table trip-itinerary">
-              <tbody>
-                {% for v in day.visits %}
-                  <tr>
-                    <td class="trip-when">{% if v.entry %}{{ v.entry }}–{{ v.exit }}{% else %}—{% endif %}</td>
-                    <th scope="row">{{ v.name }}<br><span class="muted">Open {{ v.hours }}</span></th>
-                    <td class="trip-price">{{ v.price }}{% if v.via_pass %}<br><em class="tag">pass</em>{% endif %}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          {% endfor %}
-          <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them.</small></p>
-          {# Settings of days that have no visit right now are kept. #}
-          {% set shown = view.itinerary | map(attribute="date") | list %}
-          {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
-          {% for d, value in plan.day_percents.items() if d not in shown %}<input type="hidden" name="dpct_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
-        </section>
 
         <section id="trip-pass-table">
           <h2>Passes</h2>

@@ -70,6 +70,8 @@
 
   function swap(page) {
     var focused = document.activeElement ? document.activeElement.id : "";
+    // A museum may move to another day: remember where the used control was.
+    var focusedTop = focused ? document.activeElement.getBoundingClientRect().top : 0;
     var open = Array.from(document.querySelectorAll("details[open]"), function (d) { return d.id; });
     var row = document.querySelector(".suggestion-row");
     var scroll = row ? row.scrollLeft : 0;
@@ -92,7 +94,13 @@
     if (row) row.scrollLeft = scroll;
     if (focused && focused !== search.id) {
       var element = document.getElementById(focused);
-      if (element) element.focus({ preventScroll: true });
+      if (element) {
+        element.focus({ preventScroll: true });
+        // Hidden elements have no boxes: then there is nothing to follow.
+        if (element.getClientRects().length) {
+          window.scrollBy(0, element.getBoundingClientRect().top - focusedTop);
+        }
+      }
     }
   }
 
@@ -221,25 +229,31 @@
     }
   });
 
+  // Back to "what the level above says": the ↺ radio (value ""), or an empty
+  // hidden field where a visit has no controls.
+  function unset(input) {
+    if (input.type !== "radio") input.value = "";
+    else if (input.value === "") input.checked = true;
+  }
+
   // A "Based on" or "Pace" setting replaces the narrower ones below it, and any
   // typed length: the last thing changed is what counts.
-  function applyLevel(select) {
-    var kind = select.dataset.kind;
-    var level = select.dataset.level;
+  function applyLevel(control) {
+    var kind = control.dataset.kind;
+    var level = control.dataset.level;
     var cards = Array.from(document.querySelectorAll(".trip-museum"));
     if (level === "trip") {
-      form.querySelectorAll('[data-level="day"][data-kind="' + kind + '"]').forEach(function (s) { s.value = ""; });
-      form.querySelectorAll('input[type="hidden"][name^="d' + kind + '_"]').forEach(function (i) { i.value = ""; });
+      form.querySelectorAll('[name^="d' + kind + '_"]').forEach(unset);
     } else if (level === "day") {
-      var day = select.name.split("_")[1];
+      var day = control.name.split("_")[1];
       cards = cards.filter(function (card) { return card.dataset.day === day; });
     } else {
-      cards = [select.closest(".trip-museum")];
+      cards = [control.closest(".trip-museum")];
     }
     cards.forEach(function (card) {
       var mid = card.dataset.mid;
       if (level !== "museum") {
-        card.querySelectorAll('[name="' + kind + "_" + mid + '"]').forEach(function (s) { s.value = ""; });
+        card.querySelectorAll('[name="' + kind + "_" + mid + '"]').forEach(unset);
       }
       field("set-dur", mid).value = "";
     });
