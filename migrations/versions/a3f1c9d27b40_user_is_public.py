@@ -18,8 +18,10 @@ depends_on = None
 
 def upgrade():
     # Existing users start with a private profile (server_default fills their rows).
-    with op.batch_alter_table('user_account', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('is_public', sa.Boolean(), server_default=sa.false(), nullable=False))
+    # An earlier version of this migration rebuilt user_account, failed on the
+    # foreign keys and left its temporary copy behind. Adding a column needs no rebuild.
+    op.execute("DROP TABLE IF EXISTS _alembic_tmp_user_account")
+    op.add_column('user_account', sa.Column('is_public', sa.Boolean(), server_default=sa.false(), nullable=False))
 
 
 def downgrade():

@@ -97,6 +97,14 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
+        # The app switches SQLite's foreign keys on for every connection, but a
+        # batch migration rebuilds a table by dropping the old one: with them on,
+        # that fails, or deletes the rows that cascade from it. Off while migrating.
+        if connection.dialect.name == "sqlite":
+            connection.detach()      # thrown away afterwards, never reused
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
+
         context.configure(
             connection=connection,
             target_metadata=get_metadata(),
