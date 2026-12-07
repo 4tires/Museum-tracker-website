@@ -302,6 +302,13 @@ body {
 .trip-move button:disabled { opacity: 0.35; cursor: default; }
 .trip-day-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; margin-bottom: 0.6rem; padding-bottom: 0.4rem; border-bottom: 2px solid #222; }
 .trip-day-head h3 { margin: 0 auto 0 0; font-size: 1.15rem; }
+.trip-break { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; margin-bottom: 0.6rem; padding: 0.4rem 0.75rem; border: 1px dashed #bbb; border-radius: 0.5rem; background: #f8f8f8; font-size: 0.85rem; }
+.trip-break label { display: flex; align-items: center; gap: 0.3rem; }
+.trip .trip-break input { font: inherit; padding: 0.2rem 0.3rem; }
+.trip .trip-break input[type="text"] { width: 8rem; font-weight: 600; }
+.trip .trip-break input[type="number"] { width: 4rem; }
+.trip-break .link-button { margin-left: auto; }
+.trip-add-break { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.75rem; border: 1px dashed #888; border-radius: 0.4rem; background: #fff; cursor: pointer; }
 /* "Based on" and "Pace" as icon buttons */
 .choice { margin: 0; padding: 0; border: 0; min-width: 0; }
 .choice legend { padding: 0; margin-bottom: 0.15rem; font-size: 0.8rem; font-weight: 600; }

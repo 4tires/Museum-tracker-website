@@ -176,10 +176,11 @@
   }
 
   function isTyped(element) {
-    return Boolean(element.dataset.time) || element.hasAttribute("data-travel") || element.id === "try-start";
+    return Boolean(element.dataset.time) || element.hasAttribute("data-travel") ||
+           element.hasAttribute("data-break") || element.id === "try-start";
   }
 
-  // Changing the order or a travel time changes times, not days.
+  // Changing the order, a travel time or a break changes times, not days.
   function keepAllDays() {
     document.querySelectorAll(".trip-museum").forEach(keepDay);
   }
@@ -210,7 +211,12 @@
   }
 
   form.addEventListener("input", function (e) {
-    if (e.target.hasAttribute("data-travel")) keepAllDays();
+    if (e.target.hasAttribute("data-travel") || e.target.hasAttribute("data-break")) keepAllDays();
+    // A half-typed time reads as empty: wait for the whole of it.
+    if (e.target.hasAttribute("data-break") && e.target.type !== "text" && !e.target.value) {
+      clearTimeout(typedTimer);
+      return;
+    }
     if (isTyped(e.target)) waitFor(e.target, 1200);
   });
   form.addEventListener("focusout", function (e) {
@@ -311,6 +317,9 @@
       commitTyped();
       keepAllDays();
       swapArrivals(action);
+    } else if (/^(un)?break:/.test(action)) {
+      commitTyped();
+      keepAllDays();
     }
     send(action);
   });

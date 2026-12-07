@@ -85,6 +85,23 @@
   {{ choice("Pace", name, id, level, "pct", options, chosen, inherited) }}
 {% endmacro %}
 
+{# One break of a day; `position` counts from 0 in order of start. #}
+{% macro break_row(iso, b, position) %}
+  <div class="trip-break">
+    <label><span class="visually-hidden">Break name</span>
+      <input type="text" id="bname-{{ iso }}-{{ position }}" name="bname_{{ iso }}" data-break
+             maxlength="40" placeholder="Break" value="{{ b.name }}"></label>
+    <label><span>from</span>
+      <input type="time" id="bat-{{ iso }}-{{ position }}" name="bat_{{ iso }}" data-break value="{{ b.start_text }}"></label>
+    <label><span>for</span>
+      <input type="number" id="blen-{{ iso }}-{{ position }}" name="blen_{{ iso }}" data-break
+             min="5" max="480" step="5" value="{{ b.minutes }}"> <span>min</span></label>
+    <span class="muted">until {{ b.end_text }}</span>
+    <button type="submit" id="unbreak-{{ iso }}-{{ position }}" name="action" value="unbreak:{{ iso }}:{{ position }}"
+            class="link-button" aria-label="Remove {{ b.name or 'break' }} at {{ b.start_text }}">Remove</button>
+  </div>
+{% endmacro %}
+
 {% block title %}Museum Tracker · Plan a trip{% endblock %}
 
 {% block content %}
@@ -190,8 +207,16 @@
             </div>
 
             {# In the order of the user's list; ↑ and ↓ trade places within the day. #}
+            {# Breaks go before the first visit that starts at their time or later. #}
+            {% set placed = namespace(breaks=0) %}
             {% for r in day.museums %}
               {% set mid = r.museum.id %}
+              {% for b in day.breaks[placed.breaks:] %}
+                {% if r.entry is not none and b.start <= r.entry %}
+                  {{ break_row(iso, b, placed.breaks) }}
+                  {% set placed.breaks = placed.breaks + 1 %}
+                {% endif %}
+              {% endfor %}
               {% if r.previous %}
                 <div class="trip-travel">
                   <label>
@@ -376,9 +401,15 @@
                 </details>
               </article>
             {% endfor %}
+            {% for b in day.breaks[placed.breaks:] %}
+              {{ break_row(iso, b, placed.breaks + loop.index0) }}
+            {% endfor %}
+            {% if day.breaks | length < max_breaks %}
+              <button type="submit" id="break-{{ iso }}" name="action" value="break:{{ iso }}" class="trip-add-break">+ Add break</button>
+            {% endif %}
           </section>
         {% endfor %}
-        <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them.</small></p>
+        <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them and keeping clear of your breaks.</small></p>
         {# Settings of days that have no visit right now are kept. #}
         {% set shown = view.itinerary | map(attribute="date") | list %}
         {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
@@ -393,6 +424,15 @@
           <p class="muted"><small>Bars: 08:00 to midnight. Green: cheapest days. Bold: longest hours.{% if view.trial %} Blue: days the pass covers.{% endif %}</small></p>
         {% endif %}
       {% endif %}
+      {# Breaks of days that have no visit right now are kept. #}
+      {% set listed = view.itinerary | map(attribute="date") | list if view else [] %}
+      {% for d, breaks in plan.breaks.items() if d not in listed %}
+        {% for b in breaks %}
+          <input type="hidden" name="bat_{{ d.isoformat() }}" value="{{ b.start_text }}">
+          <input type="hidden" name="blen_{{ d.isoformat() }}" value="{{ b.minutes }}">
+          <input type="hidden" name="bname_{{ d.isoformat() }}" value="{{ b.name }}">
+        {% endfor %}
+      {% endfor %}
     </div>
 
     <div data-refresh id="trip-results">

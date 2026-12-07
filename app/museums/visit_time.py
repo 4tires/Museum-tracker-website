@@ -20,6 +20,10 @@ MIN_MINUTES, MAX_MINUTES = 10, 12 * 60
 NO_DATA_MINUTES = 60      # an exhibition with neither a recommendation nor recorded visits
 TRAVEL_MINUTES = 5        # travel time between two museums, unless the user sets one
 MAX_TRAVEL_MINUTES = 10 * 60
+BREAK_AT = 13 * 60        # what a new break starts as: lunch, one hour
+BREAK_MINUTES = 60
+MIN_BREAK_MINUTES, MAX_BREAK_MINUTES = 5, 8 * 60
+MAX_BREAKS = 5            # per day
 UNKNOWN_START = 10 * 60   # suggested entry when the opening hours are unknown
 LAST_MINUTE = 23 * 60 + 59
 

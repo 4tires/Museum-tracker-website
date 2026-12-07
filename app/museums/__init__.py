@@ -19,7 +19,7 @@ from .passes import (
 )
 from .tickets import build_tickets
 from .trip import MAX_DAYS, MAX_MUSEUMS, Traveller, apply_action, build_trip, parse_trip, serialize_trip
-from .visit_time import MAX_TRAVEL_MINUTES, MODES, PERCENTS
+from .visit_time import MAX_BREAKS, MAX_TRAVEL_MINUTES, MODES, PERCENTS
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
 
@@ -275,5 +275,6 @@ def trip():
         modes=MODES,
         percents=PERCENTS,
         max_travel=MAX_TRAVEL_MINUTES,
+        max_breaks=MAX_BREAKS,
         duration_text=duration_text,
     )
