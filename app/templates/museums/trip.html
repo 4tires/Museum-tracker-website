@@ -194,17 +194,32 @@
 
     <div data-refresh id="trip-museums">
       <h2>Your days</h2>
-      {% if not view %}
+      {% if not view.museums %}
         <p class="muted">No museums yet. Pick one above to compare its hours and your price on each day.</p>
-      {% else %}
+      {% endif %}
         {% for day in view.itinerary %}
           {% set iso = day.date.isoformat() %}
           <section class="trip-day" aria-labelledby="day-title-{{ iso }}">
             <div class="trip-day-head">
               <h3 class="trip-day-title" id="day-title-{{ iso }}">{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h3>
-              {{ mode_choice("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, plan.mode) }}
-              {{ pace_choice("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}
+              {# Only seen on narrow screens, where the settings start folded away. #}
+              <button type="button" class="day-settings-toggle" id="settings-{{ iso }}" data-settings
+                      aria-expanded="false" aria-controls="day-settings-{{ iso }}">Day settings</button>
+              <div class="day-settings" id="day-settings-{{ iso }}">
+                {{ mode_choice("dmode_" ~ iso, "dmode-" ~ iso, "day", day.mode, plan.mode) }}
+                {{ pace_choice("dpct_" ~ iso, "dpct-" ~ iso, "day", day.percent, plan.percent) }}
+              </div>
             </div>
+
+            {% if day.better %}
+              <p class="trip-better">
+                <span>Better order: <strong>{{ day.better.names | join(" → ") }}</strong>
+                  <span class="muted">({{ day.better.gains }})</span></span>
+                <button type="submit" id="order-{{ iso }}" name="action"
+                        value="order:{{ iso }}:{{ day.better.ids | join(',') }}">Use this order</button>
+              </p>
+            {% endif %}
+            {% if not day.museums %}<p class="muted">No museums on this day.</p>{% endif %}
 
             {# In the order of the user's list; ↑ and ↓ trade places within the day. #}
             {# Breaks go before the first visit that starts at their time or later. #}
@@ -221,10 +236,12 @@
                 <div class="trip-travel">
                   <label>
                     <span>Travel time from {{ r.previous.name }}</span>
-                    <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
-                           min="0" max="{{ max_travel }}" value="{{ r.travel }}">
-                    <span>min</span>
+                    <span class="trip-minutes">
+                      <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
+                             {% if r.travel_walking %}data-walking {% endif %}min="0" max="{{ max_travel }}" value="{{ r.travel }}"> min</span>
+                    {% if r.travel_walking %}<small class="muted">on foot</small>{% endif %}
                   </label>
+                  {% if r.free >= 5 %}<span class="trip-free">{{ duration_text(r.free) }} free</span>{% endif %}
                 </div>
               {% endif %}
               <article class="trip-museum{% if day.museums | length > 1 %} movable{% endif %}" data-mid="{{ mid }}" data-day="{{ iso }}">
@@ -409,34 +426,22 @@
             {% endif %}
           </section>
         {% endfor %}
+      {% if view.museums %}
         <p class="muted"><small>Suggested times follow the order of your museums, leaving the travel time between them and keeping clear of your breaks.</small></p>
-        {# Settings of days that have no visit right now are kept. #}
-        {% set shown = view.itinerary | map(attribute="date") | list %}
-        {% for d, value in plan.day_modes.items() if d not in shown %}<input type="hidden" name="dmode_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
-        {% for d, value in plan.day_percents.items() if d not in shown %}<input type="hidden" name="dpct_{{ d.isoformat() }}" value="{{ value }}">{% endfor %}
-        {# Travel times of pairs that aren't next to each other right now are kept. #}
-        {% set shown_travel = view.museums | map(attribute="travel_key") | list %}
-        {% for pair, minutes in plan.travels.items() %}
-          {% set key = "travel_%d_%d" % pair %}
-          {% if key not in shown_travel %}<input type="hidden" name="{{ key }}" value="{{ minutes }}">{% endif %}
-        {% endfor %}
         {% if view.museums[0].days | length > 1 %}
           <p class="muted"><small>Bars: 08:00 to midnight. Green: cheapest days. Bold: longest hours.{% if view.trial %} Blue: days the pass covers.{% endif %}</small></p>
         {% endif %}
       {% endif %}
-      {# Breaks of days that have no visit right now are kept. #}
-      {% set listed = view.itinerary | map(attribute="date") | list if view else [] %}
-      {% for d, breaks in plan.breaks.items() if d not in listed %}
-        {% for b in breaks %}
-          <input type="hidden" name="bat_{{ d.isoformat() }}" value="{{ b.start_text }}">
-          <input type="hidden" name="blen_{{ d.isoformat() }}" value="{{ b.minutes }}">
-          <input type="hidden" name="bname_{{ d.isoformat() }}" value="{{ b.name }}">
-        {% endfor %}
+      {# Travel times of pairs that aren't next to each other right now are kept. #}
+      {% set shown_travel = view.museums | map(attribute="travel_key") | list %}
+      {% for pair, minutes in plan.travels.items() %}
+        {% set key = "travel_%d_%d" % pair %}
+        {% if key not in shown_travel %}<input type="hidden" name="{{ key }}" value="{{ minutes }}">{% endif %}
       {% endfor %}
     </div>
 
     <div data-refresh id="trip-results">
-      {% if view %}
+      {% if view.museums %}
         {% if view.unpriced %}<p class="form-warning">Not in the total: {{ view.unpriced | join(", ") }}.</p>{% endif %}
 
         <section id="trip-pass-table">
@@ -492,8 +497,57 @@
   </form>
 
   {# A direct child of <main>, so it stays in view while the whole page scrolls. #}
-  <div class="trip-bar" data-refresh id="trip-bar"{% if not view %} hidden{% endif %}>
-    {% if view %}
+  {# Saving posts a form of its own: forms can't be nested. Only the parts that
+     follow the plan are refreshed, so a half-typed name survives. #}
+  <section class="trip-keep">
+    <h2>Keep this trip</h2>
+    <div data-refresh id="trip-export">
+      {% if view.museums %}
+        <p>
+          <a href="{{ url_for('museums.trip_calendar', **export_params) }}">Download calendar (.ics)</a> ·
+          <a href="{{ url_for('museums.trip_print', **export_params) }}">Print view</a>
+        </p>
+      {% else %}
+        <p class="muted">Add a museum to save, print or export the trip.</p>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('museums.save_trip') }}" class="trip-save">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="query" value="{{ plan_query }}" data-refresh id="save-query">
+      <label>
+        <span>Name</span>
+        <input type="text" name="name" maxlength="80" required>
+      </label>
+      <button type="submit">Save trip</button>
+    </form>
+    <p class="muted"><small>A name you already used is refused: delete that trip first, or pick another name.</small></p>
+
+    {% if saved_trips %}
+      <h3>Saved trips</h3>
+      <ul class="trip-saved">
+        {% for saved in saved_trips %}
+          <li>
+            <a href="{{ url_for('museums.trip') }}?{{ saved.query }}">{{ saved.name }}</a>
+            <form method="post" action="{{ url_for('museums.delete_trip', trip_id=saved.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="query" value="{{ plan_query }}">
+              <button type="submit" class="link-button" aria-label="Delete {{ saved.name }}">Delete</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+
+  {# Shown by static/trip.js after a museum is removed. #}
+  <div class="trip-undo" id="trip-undo" role="status" hidden>
+    <span></span>
+    <button type="button">Undo</button>
+  </div>
+
+  {# A direct child of <main>, so it stays in view while the whole page scrolls. #}
+  <div class="trip-bar" data-refresh id="trip-bar"{% if not view.museums %} hidden{% endif %}>
+    {% if view.museums %}
       <span>Total <strong class="trip-grand">{{ view.total }}</strong></span>
       {% if view.trial %}
         <a href="#trip-pass-table">including {{ view.trial.name }} ({{ view.trial.length }}, {{ view.trial.price }})</a>

@@ -332,3 +332,33 @@ body {
 .pass-detail ul { margin: 0.15rem 0; padding-left: 1.1rem; color: #8a5a00; }
 .pass-detail .saves { color: #1c6b2a; }
 .pass-start { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.3rem; }
+.trip-minutes { white-space: nowrap; }
+.trip-travel { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
+.trip-free { color: #666; font-style: italic; }
+.trip-better { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 0.6rem; padding: 0.5rem 0.75rem; background: #eef3fa; border-radius: 0.5rem; font-size: 0.85rem; }
+.trip-better > span { flex: 1 1 14rem; }
+.trip-better button, .trip-save button, .day-settings-toggle { font: inherit; padding: 0.3rem 0.75rem; border: 1px solid #888; border-radius: 0.4rem; background: #fff; cursor: pointer; }
+.day-settings { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.day-settings-toggle { display: none; font-size: 0.85rem; }
+.trip-keep { margin-bottom: 1.5rem; }
+.trip-save { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+.trip-save label { display: grid; gap: 0.2rem; font-size: 0.9rem; font-weight: 600; }
+.trip-save input[type="text"] { font: inherit; padding: 0.3rem 0.5rem; }
+.trip-saved { list-style: none; padding: 0; }
+.trip-saved li { display: flex; gap: 0.75rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px solid #eee; }
+.trip-undo { position: fixed; left: 50%; bottom: 4.5rem; z-index: 20; transform: translateX(-50%); display: flex; gap: 1rem; align-items: center; width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: 0.6rem 1rem; color: #fff; background: #222; border-radius: 0.5rem; }
+.trip-undo[hidden] { display: none; }
+.trip-undo button { font: inherit; font-weight: 700; color: #fff; background: none; border: 1px solid #fff; border-radius: 0.4rem; padding: 0.2rem 0.75rem; cursor: pointer; }
+.print-day { break-inside: avoid; }
+.print-when { width: 7rem; white-space: nowrap; font-weight: 600; }
+
+@media (max-width: 600px) {
+  .trip-day-head { align-items: center; }
+  .day-settings-toggle { display: block; }
+  .day-settings { display: none; flex-basis: 100%; }
+  .trip-day.settings-open .day-settings { display: flex; }
+}
+
+@media print {
+  body > header, .no-print { display: none; }
+}

@@ -18,11 +18,14 @@ Tickets
 Days
     A museum without a chosen day gets the cheapest one with everything ticked
     on: among equally good days, the first where the visit fits with the others.
+    Museums of different cities are kept on different days where possible, even
+    at a higher price, unless the user set the travel time between them.
 
 Order
     The visits of a day happen in the order of the user's list, which they can
     rearrange, with the travel time between one museum and the next (5 minutes
     unless set; it belongs to the pair of museums, whichever comes first).
+    When another order of a day is clearly better, it is suggested, not applied.
 
 Breaks
     The user's own, any number up to a limit per day, each with a start, a length
@@ -45,11 +48,13 @@ Holidays
     country (see holidays.py).
 """
 
+import copy
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from itertools import combinations, permutations
 from typing import Optional
 
 from ..countries import lives_in
@@ -62,6 +67,7 @@ from .tickets import (
     _audience_key, _duration_text, _is_rule, _money, _policy_label,
     _ticket_policy, _time_window, _validity_key, audience_text,
 )
+from .visitor_info import duration_text
 from .visit_time import (
     BREAK_AT, BREAK_MINUTES, MAX_BREAK_MINUTES, MAX_BREAKS, MIN_BREAK_MINUTES,
     MAX_MINUTES, MAX_PERCENT, MAX_TRAVEL_MINUTES, MIN_MINUTES, MIN_PERCENT, MODES,
@@ -71,6 +77,8 @@ from .visit_time import (
 
 MAX_MUSEUMS = 12
 MAX_DAYS = 14
+# Up to this many visits a day, every order is tried; beyond it, only trades of two.
+MAX_PERMUTED = 5
 
 # The part of the day the little opening-hours bars cover.
 BAR_FROM, BAR_TO = 8 * 60, 24 * 60
@@ -121,6 +129,10 @@ class TripInput:
     entries: dict[int, int] = field(default_factory=dict)       # entry the user set, minutes after midnight
     # Travel minutes between two museums, keyed by travel_pair(); default ones left out.
     travels: dict[tuple[int, int], int] = field(default_factory=dict)
+    # Walking times looked up for museums close to each other (museums/walking.py).
+    # Not part of what the user filled in: never in the address, and any time in
+    # `travels` wins over them.
+    walking: dict[tuple[int, int], int] = field(default_factory=dict)
     breaks: dict[date, list[Break]] = field(default_factory=dict)   # each day's, by start
     # The pass being tried on: (pass id, validity value, validity unit).
     try_pass: Optional[tuple[int, int, str]] = None
@@ -167,7 +179,8 @@ def travel_pair(a: int, b: int) -> tuple[int, int]:
 
 
 def _travel(trip: TripInput, a: int, b: int) -> int:
-    return trip.travels.get(travel_pair(a, b), TRAVEL_MINUTES)
+    pair = travel_pair(a, b)
+    return trip.travels.get(pair, trip.walking.get(pair, TRAVEL_MINUTES))
 
 
 def parse_trip(args, today: date) -> TripInput:
@@ -303,12 +316,19 @@ def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
 
 def apply_action(trip: TripInput, action: str) -> bool:
     """Apply "add:<id>", "remove:<id>", "up:<id>:<other>", "down:<id>:<other>",
-    "break:<date>", "unbreak:<date>:<position>" or "update". Up and down trade places with `other`, the neighbour on the same
+    "break:<date>", "unbreak:<date>:<position>", "order:<date>:<id,id,...>"
+    (those museums, in this order, in the places they hold in the list) or "update". Up and down trade places with `other`, the neighbour on the same
     day, which need not be next to it in the list.
     Returns True when `action` was one of them."""
     if action == "update":
         return True
     verb, _, raw = action.partition(":")
+    if verb == "order":
+        ids = [int(x) for x in raw.partition(":")[2].split(",") if x.isdigit()]
+        if len(set(ids)) != len(ids) or not set(ids) <= set(trip.museum_ids):
+            return False
+        trip.museum_ids = _reordered(trip.museum_ids, ids)
+        return True
     if verb in ("break", "unbreak"):
         raw, _, position = raw.partition(":")
         d = _date(raw)
@@ -345,6 +365,12 @@ def apply_action(trip: TripInput, action: str) -> bool:
                            trip.percents, trip.durations, trip.entries):
             per_museum.pop(mid, None)
     return True
+
+
+def _reordered(museum_ids: list[int], ids: list[int]) -> list[int]:
+    """The list with `ids` in the given order, in the places they held between them."""
+    queue = iter(ids)
+    return [next(queue) if i in ids else i for i in museum_ids]
 
 
 # --- What the page receives ------------------------------------------------------
@@ -431,6 +457,8 @@ class MuseumResult:
     previous: object = None                       # its Museum; None for the day's first
     travel: int = TRAVEL_MINUTES
     travel_key: str = ""                          # the form field holding the travel time
+    travel_walking: bool = False                  # a looked-up walking time, not the user's or the default
+    free: int = 0                                 # spare minutes since the visit before
     # Working data for the later steps.
     current: list = field(default_factory=list)
     selected: set = field(default_factory=set)
@@ -481,12 +509,20 @@ class Trial:
 
 
 @dataclass
+class OrderSuggestion:
+    ids: list[int]              # the day's museums in the better order
+    names: list[str]
+    gains: str                  # "fewer problems, done 40 min earlier"
+
+
+@dataclass
 class TripDay:
     date: date
     museums: list[MuseumResult]     # in the order of the user's list
     mode: str                   # the day's own setting, "" = the trip's
     percent: Optional[int]
     breaks: list[Break] = field(default_factory=list)
+    better: Optional[OrderSuggestion] = None
 
 
 @dataclass
@@ -899,6 +935,12 @@ def _entry_window(result: MuseumResult, trip: TripInput, tr: Traveller) -> tuple
     return (max(lows, default=None), min(highs, default=None))
 
 
+def _far_apart(trip: TripInput, a, b) -> bool:
+    """Museums of different cities whose travel time the user hasn't set."""
+    return ((a.country, _fold(a.city)) != (b.country, _fold(b.city))
+            and travel_pair(a.id, b.id) not in trip.travels)
+
+
 def _place(result: MuseumResult, slot) -> None:
     result.entry, result.exit = slot.entry, slot.exit
     result.time_notes.extend(slot.notes)
@@ -980,17 +1022,95 @@ def _schedule(trip: TripInput, tr: Traveller, results: list, medians: dict) -> N
 
     # The museums with the fewest equally good days are placed first.
     for r in sorted((r for r in results if not r.day_picked), key=lambda r: len(r.equal_days)):
-        for d in r.equal_days:
+        def apart(d):
+            return not any(_far_apart(trip, r.museum, o.museum) for o in by_day.get(d, []))
+
+        candidates = [d for d in r.equal_days if apart(d)]
+        pricier = []
+        if not candidates:
+            # Every best day is taken by another city: then a day that costs
+            # more, and only after that a day shared between cities.
+            best = next(c for c in r.days if c.date == r.equal_days[0])
+            pricier = [c.date for c in sorted(r.days, key=lambda c: (c.price_value or 0, c.date))
+                       if not c.closed and c.missing == best.missing and c.price_value is not None
+                       and c.date not in r.equal_days and apart(c.date)]
+            candidates = pricier + r.equal_days
+        for d in candidates:
             _set_day(r, trip, medians, d)
             if not _is_visit(r) or _place_day(by_day.get(d, []) + [r], trip, tr):
                 break
-        else:                                  # no day has room: the earliest
-            _set_day(r, trip, medians, r.equal_days[0])
+        else:                                  # no day has room: the first choice
+            _set_day(r, trip, medians, candidates[0])
+        if r.day in pricier:
+            r.notes.append("Put on a day that isn't the cheapest, to keep cities apart.")
         if _is_visit(r):
             by_day.setdefault(r.day, []).append(r)
 
     for visits in by_day.values():
         _place_day(visits, trip, tr)
+
+
+def _order_score(visits: list, trip: TripInput, tr: Traveller, ids: list[int]) -> tuple:
+    """How good a day is with its museums in this order, lower being better:
+    (problems, minutes cut from visits, ticket cost, when the day ends)."""
+    trial = [copy.copy(r) for r in visits]
+    _place_day(trial, replace(trip, museum_ids=_reordered(trip.museum_ids, ids)), tr)
+    trial.sort(key=lambda r: ids.index(r.museum.id))
+    problems = sum(len(r.time_notes) for r in trial)
+    problems += sum(_far_apart(trip, a.museum, b.museum) for a, b in zip(trial, trial[1:]))
+    lost = sum(max(0, r.wanted_minutes - (r.exit - r.entry)) for r in trial)
+    cost, unpriced = Decimal(0), 0
+    for r in trial:
+        plan = _cheapest_plan(r.museum, r.current, r.selected, tr, None, r.day, r.entry)
+        if plan:
+            cost += plan.cost
+        else:
+            unpriced += 1
+    return problems + unpriced, lost, cost, max(r.exit for r in trial)
+
+
+def _better_order(visits: list, trip: TripInput, tr: Traveller) -> Optional[OrderSuggestion]:
+    """`visits` are one day's timed visits in the user's order."""
+    if len(visits) < 2:
+        return None
+    now = [r.museum.id for r in visits]
+    scores = {tuple(now): _order_score(visits, trip, tr, now)}
+
+    def score(ids):
+        if tuple(ids) not in scores:
+            scores[tuple(ids)] = _order_score(visits, trip, tr, list(ids))
+        return scores[tuple(ids)]
+
+    if len(now) <= MAX_PERMUTED:
+        best = min(permutations(now), key=score)
+    else:
+        best = tuple(now)
+        while True:
+            trades = []
+            for i, j in combinations(range(len(best)), 2):
+                ids = list(best)
+                ids[i], ids[j] = ids[j], ids[i]
+                trades.append(tuple(ids))
+            found = min(trades, key=score)
+            if score(found) >= score(best):
+                break
+            best = found
+
+    old, new = scores[tuple(now)], score(best)
+    # Finishing a few minutes earlier is not worth a suggestion.
+    if not (new[:3] < old[:3] or (new[:3] == old[:3] and old[3] - new[3] >= 15)):
+        return None
+    gains = []
+    if new[0] < old[0]:
+        gains.append("fewer problems")
+    if new[1] < old[1]:
+        gains.append(f"{duration_text(old[1] - new[1])} more in museums")
+    if new[2] < old[2]:
+        gains.append("cheaper tickets")
+    if new[3] < old[3]:
+        gains.append(f"done {duration_text(old[3] - new[3])} earlier")
+    names = {r.museum.id: r.museum.name for r in visits}
+    return OrderSuggestion(list(best), [names[i] for i in best], ", ".join(gains))
 
 
 def _space_notes(result: MuseumResult) -> None:
@@ -1173,23 +1293,41 @@ def _best_start(results: list, mp, key: tuple, tr: Traveller):
 
 
 def _move_into(result: MuseumResult, results: list, pass_id: int, window: Window, tr: Traveller,
-               breaks: dict):
+               trip: TripInput):
     """The best other day or time inside the window that would make this visit
-    cheaper than it is now: (saving, date, entry), or None."""
+    cheaper than it is now: (saving, date, entry), or None. The time has to be
+    one the schedule would accept: travel, breaks and the user's order."""
     if result.plan is None or result.plan.cost == 0:
         return None
     best = None
+    mid = result.museum.id
+    place = trip.museum_ids.index(mid)
     missing_now = next(c.missing for c in result.days if c.selected)
     for cell in result.days:
         part = window.part_of(cell.date)
         if cell.closed or cell.missing > missing_now or part is None:
             continue
+        others = sorted((o for o in results if o is not result and o.entry is not None and o.day == cell.date),
+                        key=lambda o: trip.museum_ids.index(o.museum.id))
+        before = next((o for o in reversed(others) if trip.museum_ids.index(o.museum.id) < place), None)
+        after = next((o for o in others if trip.museum_ids.index(o.museum.id) > place), None)
+        if any(o and _far_apart(trip, o.museum, result.museum) for o in (before, after)):
+            continue
+        way_in = _travel(trip, before.museum.id, mid) if before else 0
+        way_out = _travel(trip, mid, after.museum.id) if after else 0
+        breaks = trip.breaks.get(cell.date, [])
+        busy = [(o.entry, o.exit, _travel(trip, mid, o.museum.id)) for o in others]
+        busy += [(b.start, b.end + (way_in if before and b.end > before.exit else 0), 0) for b in breaks]
+        earliest = before.exit + way_in if before else 0
+        latest_leave = after.entry - way_out if after else None
         opening = _opening_of_day(result.museum, result.current, result.selected, cell.date)[1]
-        busy = [(o.entry, o.exit, TRAVEL_MINUTES) for o in results
-                if o is not result and o.entry is not None and o.day == cell.date]
-        busy += [(b.start, b.end, 0) for b in breaks.get(cell.date, [])]
-        entry = suggest(periods_of(opening), result.wanted_minutes, busy, part).entry
-        if not window.covers(cell.date, entry) or not _takes_pass(result, pass_id, tr, cell.date, entry):
+        slot = suggest(periods_of(opening), result.wanted_minutes, busy, part, earliest, latest_leave)
+        clashes = (slot.entry < earliest or (latest_leave is not None and slot.exit > latest_leave)
+                   or any(slot.entry < end + travel and slot.exit + travel > start
+                          for start, end, travel in busy)
+                   or (after and any(slot.exit < b.end <= after.entry < b.end + way_out for b in breaks)))
+        entry = slot.entry
+        if clashes or not window.covers(cell.date, entry) or not _takes_pass(result, pass_id, tr, cell.date, entry):
             continue
         plan = _cheapest_plan(result.museum, result.current, result.selected, tr, pass_id, cell.date, entry)
         if plan is None:
@@ -1200,8 +1338,8 @@ def _move_into(result: MuseumResult, results: list, pass_id: int, window: Window
     return best
 
 
-def _pass_option(results: list, mp, key: tuple, found: tuple, tr: Traveller, dates: list,
-                 tickets_only: Decimal, trying: bool, breaks: dict) -> PassOption:
+def _pass_option(results: list, mp, key: tuple, found: tuple, tr: Traveller,
+                 tickets_only: Decimal, trying: bool, trip: TripInput) -> PassOption:
     total, window, price, uses = found
     _, value, unit = key
 
@@ -1209,7 +1347,7 @@ def _pass_option(results: list, mp, key: tuple, found: tuple, tr: Traveller, dat
     for use in uses:
         r = use.result
         name = r.museum.name
-        takes = use.covered or any(_takes_pass(r, mp.id, tr, d) for d in dates)
+        takes = use.covered or any(_takes_pass(r, mp.id, tr, d) for d in trip.dates)
         if not takes:
             not_accepted.append(name)
             continue
@@ -1225,7 +1363,7 @@ def _pass_option(results: list, mp, key: tuple, found: tuple, tr: Traveller, dat
             line = f"{name}: not accepted on {when}."
         else:
             line = f"{name} ({when}) is outside."
-        move = _move_into(r, results, mp.id, window, tr, breaks)
+        move = _move_into(r, results, mp.id, window, tr, trip)
         if move:
             saving, d, entry = move
             line += f" On {_short_date(d)} at {clock(entry)} you'd save {_money(saving, price.currency)}."
@@ -1303,11 +1441,19 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
     for r in results:                          # in the user's order
         if r.entry is None:
             continue
-        r.previous = last_of_day.get(r.day)
-        if r.previous:
+        before = last_of_day.get(r.day)
+        if before:
+            r.previous = before.museum
             a, b = travel_pair(r.previous.id, r.museum.id)
             r.travel, r.travel_key = _travel(trip, a, b), f"travel_{a}_{b}"
-        last_of_day[r.day] = r.museum
+            r.travel_walking = (a, b) in trip.walking and (a, b) not in trip.travels
+            on_break = sum(max(0, min(k.end, r.entry) - max(k.start, before.exit))
+                           for k in trip.breaks.get(r.day, []))
+            r.free = max(0, r.entry - before.exit - r.travel - on_break)
+            if _far_apart(trip, r.previous, r.museum):
+                r.time_notes.append(f"{r.previous.name} is in {r.previous.city}, this is in "
+                                    f"{r.museum.city}: set the real travel time.")
+        last_of_day[r.day] = r
 
     def totals_of(plans) -> dict[str, Decimal]:
         totals: dict[str, Decimal] = {}
@@ -1342,8 +1488,8 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
                                            _money(price.price, price.currency), window.start,
                                            window.text, window.by_hour), window, price)
                 if found:
-                    options.append(_pass_option(results, mp, key, found, tr, trip.dates, tickets_only,
-                                                trial is not None and trying, trip.breaks))
+                    options.append(_pass_option(results, mp, key, found, tr, tickets_only,
+                                                trial is not None and trying, trip))
         options.sort(key=lambda o: (o.total_value, _fold(o.name)))
     if trial is None:
         trip.try_pass = trip.try_start = None
@@ -1366,13 +1512,15 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
     for r in results:
         by_day.setdefault(r.day, []).append(r)
     itinerary = []
-    for d, visits in sorted(by_day.items()):
+    for d in trip.dates:
+        visits = by_day.get(d, [])
         itinerary.append(TripDay(
             date=d,
             museums=visits,
             mode=trip.day_modes.get(d, ""),
             percent=trip.day_percents.get(d),
             breaks=trip.breaks.get(d, []),
+            better=_better_order([r for r in visits if r.entry is not None], trip, tr),
         ))
 
     return TripView(

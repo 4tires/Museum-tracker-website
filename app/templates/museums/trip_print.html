@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Museum Tracker · Trip{% endblock %}
+
+{% block content %}
+  <p class="no-print">
+    <a href="{{ back_url }}">Back to the planner</a>
+    <button type="button" onclick="window.print()">Print</button>
+  </p>
+
+  <h1>Trip, {{ plan.start.day }} {{ plan.start.strftime("%b") }}{% if plan.end != plan.start %} – {{ plan.end.day }} {{ plan.end.strftime("%b") }}{% endif %} {{ plan.end.year }}</h1>
+  <p>Total <strong>{{ view.total }}</strong>{% if view.trial %}, including {{ view.trial.name }} ({{ view.trial.length }}, {{ view.trial.price }}){% endif %}</p>
+  {% if view.unpriced %}<p>Not in the total: {{ view.unpriced | join(", ") }}.</p>{% endif %}
+
+  {% for day in view.itinerary if day.museums or day.breaks %}
+    <section class="print-day">
+      <h2>{{ day.date.strftime("%A") }} {{ day.date.day }} {{ day.date.strftime("%B") }}</h2>
+      <table class="ticket-table">
+        <tbody>
+          {# Visits and breaks together, by the time they start. #}
+          {% set rows = [] %}
+          {% for r in day.museums %}{% set _ = rows.append((r.entry if r.entry is not none else 9999, loop.index, r, none)) %}{% endfor %}
+          {% for b in day.breaks %}{% set _ = rows.append((b.start, 100 + loop.index, none, b)) %}{% endfor %}
+          {% for start, position, r, b in rows | sort %}
+            <tr>
+              {% if r %}
+                <td class="print-when">{% if r.entry is not none %}{{ r.entry_text }}–{{ r.exit_text }}{% else %}—{% endif %}</td>
+                <td>
+                  <strong>{{ r.museum.name }}</strong><br>
+                  {{ r.museum.address or r.museum.city }}<br>
+                  <span class="muted">Ticket: {{ r.current_text }}{% if r.previous %} · {{ r.travel }} min from {{ r.previous.name }}{% endif %}</span>
+                  {% for n in r.time_notes + r.notes %}<br><span class="form-warning">{{ n }}</span>{% endfor %}
+                </td>
+                <td class="trip-price">{{ r.plan.cost_text if r.plan else "—" }}</td>
+              {% else %}
+                <td class="print-when">{{ b.start_text }}–{{ b.end_text }}</td>
+                <td colspan="2">{{ b.name or "Break" }}</td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endfor %}
+{% endblock %}

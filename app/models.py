@@ -1,5 +1,5 @@
-from sqlalchemy import event, String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Table, Column, Enum, Integer, Time, Index, text, false
-from sqlalchemy.orm import Mapped, mapped_column, relationship, Session
+from sqlalchemy import event, String, Text, ForeignKey, UniqueConstraint, CheckConstraint, Numeric, Float, Table, Column, Enum, Integer, Time, Index, text, false
+from sqlalchemy.orm import Mapped, mapped_column, relationship, backref, Session
 from flask_security import UserMixin, RoleMixin
 
 from .extensions import db
@@ -58,6 +58,53 @@ class User(UserMixin, db.Model):
     def __str__(self) -> str:
         return f"{self.username}"
 
+class WalkingTime(db.Model):
+    """Minutes of walking between two museums, asked from the routing service
+    once and kept. Deleted when either museum's coordinates change."""
+    __tablename__ = "walking_times"
+
+    museum_a_id: Mapped[int] = mapped_column(ForeignKey("museum.id", ondelete="CASCADE"), primary_key=True)
+    museum_b_id: Mapped[int] = mapped_column(ForeignKey("museum.id", ondelete="CASCADE"), primary_key=True)
+    minutes: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        CheckConstraint("museum_a_id < museum_b_id", name="ck_walking_pair_order"),
+        CheckConstraint("minutes > 0", name="ck_walking_minutes"),
+    )
+
+
+class SavedTrip(db.Model):
+    """A trip plan the user named. The planner keeps the whole plan in the page
+    address, so that query string is all there is to store."""
+    __tablename__ = "saved_trips"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_account.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(80))
+    query: Mapped[str] = mapped_column(Text)      # "from=2026-12-08&to=...&m=3&..."
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_saved_trip_user_name"),
+    )
+
+    user: Mapped["User"] = relationship(backref=backref("saved_trips", cascade="all, delete-orphan"))
+
+    def __repr__(self) -> str:
+        return f"SavedTrip(id={self.id!r}, user_id={self.user_id!r}, name={self.name!r})"
+
+    def __str__(self) -> str:
+        return f"{self.name}"
+
 # Museum tables
 class Museum(db.Model):
     __tablename__ = "museum"
@@ -72,6 +119,10 @@ class Museum(db.Model):
     image_url: Mapped[Optional[str]] = mapped_column(String(254))
     notes: Mapped[Optional[str]] = mapped_column(Text)
     address: Mapped[str] = mapped_column(String(254))
+    # Filled in by hand in the admin; both or neither. Used for walking times in the trip planner.
+    # Float, not a bare float annotation: that becomes Double, which Flask-Admin has no field for.
+    latitude: Mapped[Optional[float]] = mapped_column(Float)
+    longitude: Mapped[Optional[float]] = mapped_column(Float)
     has_lockers: Mapped[Optional[bool]]          # None = unknown, False = confirmed no
     locker_notes: Mapped[Optional[str]]          # size limits, coin/deposit, large luggage
     payment_notes: Mapped[Optional[str]] = mapped_column(Text)   # exceptions, e.g. "Card only above €5"
@@ -87,6 +138,12 @@ class Museum(db.Model):
     # Constraints
     __table_args__ = (
         UniqueConstraint("name", "city", name="uq_museum"),
+        CheckConstraint(
+            "(latitude IS NULL AND longitude IS NULL) "
+            "OR (latitude IS NOT NULL AND longitude IS NOT NULL "
+            "AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)",
+            name="ck_museum_coordinates",
+        ),
     )
 
     # Relationships

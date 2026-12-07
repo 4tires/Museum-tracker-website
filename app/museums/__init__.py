@@ -1,14 +1,17 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from statistics import median
+from urllib.parse import parse_qsl, urlencode
 
-from flask import Blueprint, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_security import auth_required, current_user
 from sqlalchemy.orm import selectinload
+from werkzeug.datastructures import MultiDict
 
 from app.countries import country_name
 from app.extensions import db
 from app.models import (
     Museum, MuseumPass, Ticket, Exhibition, ExhibitionVisit, Audioguide, GuidedVisit, OpeningHours,
+    SavedTrip,
 )
 from .exhibitions import split_exhibitions, is_archived
 from .hours import build_museum_hours, build_opening_hours
@@ -19,6 +22,8 @@ from .passes import (
 )
 from .tickets import build_tickets
 from .trip import MAX_DAYS, MAX_MUSEUMS, Traveller, apply_action, build_trip, parse_trip, serialize_trip
+from .trip_export import trip_to_ics
+from .walking import walking_times
 from .visit_time import MAX_BREAKS, MAX_TRAVEL_MINUTES, MODES, PERCENTS
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
@@ -202,25 +207,8 @@ def museum_pass(pass_id):
     )
 
 
-@bp.route("/trip")
-@auth_required()
-def trip():
-    """Plan a visit for the logged-in user: pick museums and dates, compare days, get the cost."""
-    plan = parse_trip(request.args, date.today())
-    action = request.args.get("action", "")
-
-    all_museums = db.session.execute(
-        db.select(Museum).order_by(Museum.country, Museum.city, Museum.name)
-    ).scalars().all()
-    known = {m.id for m in all_museums}
-    changed = apply_action(plan, action)
-    plan.museum_ids = [i for i in plan.museum_ids if i in known]   # a deleted museum drops out
-
-    # Actions change the plan, then redirect to the plan's own address, so the
-    # address in the bar is always a clean one.
-    if changed:
-        return redirect(url_for("museums.trip", **serialize_trip(plan)))
-
+def _build_view(plan):
+    """Load what the planned museums need and work the trip out for the user."""
     museums = []
     if plan.museum_ids:
         found = db.session.execute(
@@ -235,6 +223,7 @@ def trip():
         ).scalars().all()
         by_id = {m.id: m for m in found}
         museums = [by_id[i] for i in plan.museum_ids]
+        plan.walking = walking_times(museums, plan.travels)
 
     all_passes = db.session.execute(
         db.select(MuseumPass).order_by(MuseumPass.name).options(selectinload(MuseumPass.prices))
@@ -257,13 +246,41 @@ def trip():
         recorded.setdefault(exhibition_id, []).append(minutes)
     medians = {i: round(median(values)) for i, values in recorded.items()}
 
-    view = build_trip(plan, traveller, museums, all_passes, medians) if museums else None
+    return build_trip(plan, traveller, museums, all_passes, medians), traveller
+
+
+@bp.route("/trip")
+@auth_required()
+def trip():
+    """Plan a visit for the logged-in user: pick museums and dates, compare days, get the cost."""
+    plan = parse_trip(request.args, date.today())
+    action = request.args.get("action", "")
+
+    all_museums = db.session.execute(
+        db.select(Museum).order_by(Museum.country, Museum.city, Museum.name)
+    ).scalars().all()
+    known = {m.id for m in all_museums}
+    changed = apply_action(plan, action)
+    plan.museum_ids = [i for i in plan.museum_ids if i in known]   # a deleted museum drops out
+
+    # Actions change the plan, then redirect to the plan's own address, so the
+    # address in the bar is always a clean one.
+    if changed:
+        return redirect(url_for("museums.trip", **serialize_trip(plan)))
+
+    view, traveller = _build_view(plan)
+    saved_trips = db.session.execute(
+        db.select(SavedTrip).where(SavedTrip.user_id == current_user.id).order_by(SavedTrip.name)
+    ).scalars().all()
     ages = sorted({age_on(traveller.born, plan.start), age_on(traveller.born, plan.end)})
 
     return render_template(
         "museums/trip.html",
         plan=plan,
         view=view,
+        saved_trips=saved_trips,
+        plan_query=urlencode(serialize_trip(plan), doseq=True),
+        export_params=serialize_trip(plan),
         traveller=traveller,
         ages="–".join(str(a) for a in ages),
         residence=", ".join(p for p in (traveller.municipality, country_name(traveller.country)) if p),
@@ -278,3 +295,74 @@ def trip():
         max_breaks=MAX_BREAKS,
         duration_text=duration_text,
     )
+
+
+def _plan_from_address():
+    """The plan of an export address, without museums that no longer exist."""
+    plan = parse_trip(request.args, date.today())
+    known = set(db.session.execute(db.select(Museum.id)).scalars())
+    plan.museum_ids = [i for i in plan.museum_ids if i in known]
+    return plan
+
+
+@bp.route("/trip.ics")
+@auth_required()
+def trip_calendar():
+    view, _ = _build_view(_plan_from_address())
+    return Response(
+        trip_to_ics(view, datetime.now(timezone.utc)), mimetype="text/calendar",
+        headers={"Content-Disposition": "attachment; filename=museum-trip.ics"},
+    )
+
+
+@bp.route("/trip/print")
+@auth_required()
+def trip_print():
+    plan = _plan_from_address()
+    view, _ = _build_view(plan)
+    return render_template(
+        "museums/trip_print.html", plan=plan, view=view,
+        back_url=url_for("museums.trip", **serialize_trip(plan)),
+    )
+
+
+def _posted_plan():
+    """The plan in a form's hidden "query" field, cleaned by reading it again."""
+    args = MultiDict(parse_qsl(request.form.get("query", ""), keep_blank_values=True))
+    return parse_trip(args, date.today())
+
+
+@bp.post("/trip/saved")
+@auth_required()
+def save_trip():
+    """Save the plan under a name. A name already in use is refused: the user
+    deletes the old trip or picks another name, nothing is overwritten."""
+    plan = _posted_plan()
+    name = request.form.get("name", "").strip()[:80]
+    if not name or not plan.museum_ids:
+        flash("Give the trip a name and add at least one museum.")
+    else:
+        taken = db.session.execute(
+            db.select(SavedTrip.id).where(SavedTrip.user_id == current_user.id, SavedTrip.name == name)
+        ).first()
+        if taken:
+            flash(f"You already have a trip called “{name}”. Delete that trip below, or save this one under another name.")
+        else:
+            db.session.add(SavedTrip(user_id=current_user.id, name=name,
+                                     query=urlencode(serialize_trip(plan), doseq=True)))
+            db.session.commit()
+            flash(f"Saved “{name}”.")
+    return redirect(url_for("museums.trip", **serialize_trip(plan)))
+
+
+@bp.post("/trip/saved/<int:trip_id>/delete")
+@auth_required()
+def delete_trip(trip_id):
+    saved = db.session.get(SavedTrip, trip_id)
+    if saved is None or saved.user_id != current_user.id:      # not yours: as if not there
+        abort(404)
+    name = saved.name
+    db.session.delete(saved)
+    db.session.commit()
+    flash(f"Deleted “{name}”.")
+    return redirect(url_for("museums.trip", **serialize_trip(_posted_plan())))

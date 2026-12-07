@@ -6,8 +6,8 @@ from flask_admin.theme import Bootstrap4Theme
 from flask_security import hash_password, current_user
 from flask_wtf import FlaskForm
 from markupsafe import Markup
-from wtforms import PasswordField, SelectField
-from wtforms.validators import NumberRange
+from wtforms import FloatField, PasswordField, SelectField
+from wtforms.validators import NumberRange, Optional, ValidationError
 from datetime import date
 from flask_admin.actions import action
 from flask_admin.contrib.sqla.fields import QuerySelectField
@@ -105,11 +105,20 @@ class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, B
     # above payment notes instead of at the end with the other relationships.
     # (It replaces form_excluded_columns: anything not listed isn't on the form.)
     form_columns = (
-        "name", "city", "country", "address", "website", "image_url",
+        "name", "city", "country", "address", "latitude", "longitude", "website", "image_url",
         "description", "notes", "languages",
         "has_lockers", "locker_notes",
         "payment_methods", "payment_notes",
     )
+    # Declared here because the form scaffolding leaves float columns out.
+    form_extra_fields = {
+        "latitude": FloatField(
+            "Latitude", [Optional(), NumberRange(-90, 90)],
+            description="Optional, for walking times in the trip planner. Right-click the spot on "
+                        "Google Maps and click the numbers to copy them, e.g. 38.6979, -9.2064."),
+        "longitude": FloatField("Longitude", [Optional(), NumberRange(-180, 180)],
+                                description="Fill in both or neither."),
+    }
     # A checkbox can only say yes/no; has_lockers also needs "unknown" (None).
     form_overrides = {"has_lockers": SelectField, "country": SelectField}
     form_args = {
@@ -129,6 +138,13 @@ class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, B
     def on_model_change(self, form, model, is_created):
         # Every museum starts with a permanent exhibition, so tickets can be
         # linked right away. Same transaction as the museum: both or neither.
+        if (model.latitude is None) != (model.longitude is None):
+            raise ValidationError("Fill in both latitude and longitude, or neither.")
+        # Walking times kept for the old spot no longer fit.
+        state = inspect(model).attrs
+        if not is_created and (state.latitude.history.has_changes() or state.longitude.history.has_changes()):
+            db.session.execute(db.delete(models.WalkingTime).where(db.or_(
+                models.WalkingTime.museum_a_id == model.id, models.WalkingTime.museum_b_id == model.id)))
         if is_created and not model.exhibitions:
             model.exhibitions.append(
                 models.Exhibition(name=DEFAULT_PERMANENT_NAME, is_permanent=True)

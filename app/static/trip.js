@@ -19,6 +19,8 @@
   var dateTimer = null;
   var typed = null;        // a time or number field still being typed in
   var typedTimer = null;
+  var undo = document.getElementById("trip-undo");
+  var beforeRemove = "";   // the plan as it was before the last removal
 
   function planParams(action) {
     var params = new URLSearchParams(new FormData(form));
@@ -26,13 +28,26 @@
     form.querySelectorAll("input[data-auto]").forEach(function (input) {
       if (input.type === "hidden" || input.checked) params.delete(input.name);
     });
+    // A walking time that was looked up isn't the user's choice until it is edited.
+    form.querySelectorAll("input[data-walking]").forEach(function (input) {
+      if (input.value === input.defaultValue) params.delete(input.name);
+    });
     params.set("action", action);
     return params;
   }
 
-  function send(action) {
+  // `params`: send this plan instead of what the form holds (used by Undo).
+  function send(action, params) {
     clearTimeout(dateTimer);
     commitTyped();
+    // Undo goes back to the whole plan, so any later change withdraws it.
+    undo.hidden = true;
+    var removed = "";
+    if (action.indexOf("remove:") === 0) {
+      var card = document.querySelector('.trip-museum[data-mid="' + action.split(":")[1] + '"]');
+      removed = card.querySelector("h4").textContent;
+      beforeRemove = planParams("update").toString();
+    }
     // The form still holds every change not yet shown, so a newer request
     // replaces an older one without losing anything. An add or remove still in
     // flight is the exception, so further input waits for it (see busy()).
@@ -42,7 +57,7 @@
     var results = document.getElementById("trip-results");
     results.classList.add("trip-updating");
 
-    fetch(form.getAttribute("action") + "?" + planParams(action), { signal: request.controller.signal })
+    fetch(form.getAttribute("action") + "?" + (params || planParams(action)), { signal: request.controller.signal })
       .then(function (response) {
         return response.text().then(function (html) {
           var page = new DOMParser().parseFromString(html, "text/html");
@@ -54,6 +69,10 @@
           swap(page);
           history.replaceState(null, "", response.url);
           pending = null;
+          if (removed) {
+            undo.querySelector("span").textContent = "Removed " + removed + ".";
+            undo.hidden = false;
+          }
         });
       })
       .catch(function (error) {
@@ -73,6 +92,8 @@
     // A museum may move to another day: remember where the used control was.
     var focusedTop = focused ? document.activeElement.getBoundingClientRect().top : 0;
     var open = Array.from(document.querySelectorAll("details[open]"), function (d) { return d.id; });
+    var settings = Array.from(document.querySelectorAll('[data-settings][aria-expanded="true"]'),
+                              function (b) { return b.id; });
     var row = document.querySelector(".suggestion-row");
     var scroll = row ? row.scrollLeft : 0;
 
@@ -89,6 +110,10 @@
       var details = document.getElementById(id);
       if (details) details.open = true;
     });
+    settings.forEach(function (id) {
+      var button = document.getElementById(id);
+      if (button) toggleSettings(button);
+    });
     filterSuggestions();
     row = document.querySelector(".suggestion-row");
     if (row) row.scrollLeft = scroll;
@@ -103,6 +128,17 @@
       }
     }
   }
+
+  // The day's "Based on" and "Pace", folded away on narrow screens (style.css).
+  function toggleSettings(button) {
+    var open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    button.closest(".trip-day").classList.toggle("settings-open", open);
+  }
+
+  undo.querySelector("button").addEventListener("click", function () {
+    if (!busy()) send("update", new URLSearchParams(beforeRemove));
+  });
 
   // --- Changes -------------------------------------------------------------
 
@@ -267,6 +303,7 @@
 
   form.addEventListener("click", function (e) {
     var button = e.target.closest('button[type="button"]');
+    if (button && button.hasAttribute("data-settings")) { toggleSettings(button); return; }
     if (!button || busy()) return;
     var mid;
     if (button.dataset.step) {
@@ -317,7 +354,7 @@
       commitTyped();
       keepAllDays();
       swapArrivals(action);
-    } else if (/^(un)?break:/.test(action)) {
+    } else if (/^((un)?break|order):/.test(action)) {
       commitTyped();
       keepAllDays();
     }
