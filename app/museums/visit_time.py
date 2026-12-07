@@ -10,7 +10,9 @@ Times of day are minutes after midnight (600 = 10:00). No Flask in here.
             earliest, latest_leave)             -> an entry for a visit without one
 """
 
+import math
 from dataclasses import dataclass, field
+from typing import Optional
 
 MODES = {"rec": "Recommended", "med": "Median"}
 PERCENTS = (50, 75, 90, 100, 110, 125, 150, 175, 200)
@@ -24,8 +26,19 @@ BREAK_AT = 13 * 60        # what a new break starts as: lunch, one hour
 BREAK_MINUTES = 60
 MIN_BREAK_MINUTES, MAX_BREAK_MINUTES = 5, 8 * 60
 MAX_BREAKS = 5            # per day
+WALK_MAX_KM = 3.0         # as the crow flies: farther apart than this, nobody walks, and 5 minutes is wrong
+LONG_WALK_MINUTES = 30    # a looked-up walk this long gets a note
 UNKNOWN_START = 10 * 60   # suggested entry when the opening hours are unknown
 LAST_MINUTE = 23 * 60 + 59
+
+
+def distance_km(a, b) -> Optional[float]:
+    """Straight-line distance between two museums (haversine); None unless both have coordinates."""
+    if None in (a.latitude, a.longitude, b.latitude, b.longitude):
+        return None
+    lat1, lon1, lat2, lon2 = map(math.radians, (a.latitude, a.longitude, b.latitude, b.longitude))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(h))
 
 
 def clock(minutes: int) -> str:

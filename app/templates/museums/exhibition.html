@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import note, hours_block %}
+{% from "museums/_tracking.html" import panel with context %}
 
 {% block title %}Museum Tracker · {{ exhibition.name }}{% endblock %}
 
@@ -57,6 +58,8 @@
         <p class="muted">No description yet.</p>
       {% endif %}
     </section>
+
+    {{ panel("exhibition", exhibition.id, activity, can_wish=not archived) }}
 
     {% if not archived %}
       <section class="opening-hours">

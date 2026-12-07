@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import note, hours_block %}
+{% from "museums/_tracking.html" import panel with context %}
 
 {% block title %}Museum Tracker · {{ museum.name }}{% endblock %}
 
@@ -36,6 +37,8 @@
       </dl>
       </div>
     </header>
+
+    {{ panel("museum", museum.id, activity) }}
 
     <section>
       <h2>About</h2>

@@ -1,0 +1,86 @@
+{# "Your visits": one form for a visit and a review (either can be left out), the
+   visit list, and the wishlist button. `kind` is "museum" or "exhibition". #}
+{% macro panel(kind, subject_id, activity, can_wish=True) %}
+<section class="activity" id="your-activity">
+  <h2>Your activity</h2>
+
+  {% if activity is none %}
+    <p class="muted">
+      <a href="{{ url_for('security.login', next=request.path) }}">Log in</a> or
+      <a href="{{ url_for('security.register') }}">register</a> to log visits, write a review or save this to your wishlist.
+    </p>
+  {% else %}
+    {% set ep = kind ~ '_' %}
+    <form method="post" action="{{ url_for('museums.' ~ ep ~ 'wishlist', subject_id=subject_id) }}" class="wish-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if activity.wished %}
+        <input type="hidden" name="action" value="remove">
+        <button type="submit" class="wish on" aria-pressed="true">★ On your wishlist · remove</button>
+      {% elif can_wish %}
+        <input type="hidden" name="action" value="add">
+        <button type="submit" class="wish" aria-pressed="false">☆ Add to wishlist</button>
+      {% endif %}
+    </form>
+
+    <form method="post" action="{{ url_for('museums.' ~ ep ~ 'log', subject_id=subject_id) }}" class="log-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p class="muted">Fill in the visit, the review, or both.</p>
+
+      <div class="log-row">
+        <label>Visit date
+          <input type="date" name="visit_date" max="{{ today_iso }}"
+                 value="{{ today_iso if activity.suggest_today else '' }}">
+        </label>
+        {% if kind == 'exhibition' %}
+          <label>Time spent (min)
+            <input type="number" name="duration" min="1" max="1440" step="1" inputmode="numeric" class="narrow">
+          </label>
+        {% endif %}
+        <label>Rating
+          <select name="rating">
+            <option value="">No rating</option>
+            {% for n in range(10, 0, -1) %}
+              <option value="{{ n }}" {{ 'selected' if activity.review and activity.review.rating == n }}>{{ n }}/10</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+
+      <label class="log-review">Review
+        <textarea name="review" rows="4" maxlength="5000"
+                  placeholder="What did you think?">{{ activity.review.review if activity.review and activity.review.review else '' }}</textarea>
+      </label>
+
+      <p class="log-hint muted">
+        {% if activity.suggest_today %}Clear the date to review without logging a visit.{% endif %}
+        Logging another visit doesn't change your review unless you fill in a rating or text.
+      </p>
+      <button type="submit">{{ 'Save changes' if activity.review else 'Save' }}</button>
+    </form>
+
+    {% if activity.review %}
+      <form method="post" action="{{ url_for('museums.' ~ ep ~ 'delete_review', subject_id=subject_id) }}" class="inline-form"
+            onsubmit="return confirm('Delete your review?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="link-button">Delete my review</button>
+      </form>
+    {% endif %}
+
+    {% if activity.visits %}
+      <h3>Your visits ({{ activity.visits | length }})</h3>
+      <ul class="visit-list">
+        {% for v in activity.visits %}
+          <li>
+            {{ v.visit_date.strftime("%d/%m/%Y") }}
+            {% if v.duration_minutes %}<span class="muted">· {{ v.duration_minutes // 60 }}h{{ '%02d' % (v.duration_minutes % 60) }}</span>{% endif %}
+            <form method="post" action="{{ url_for('museums.' ~ ep ~ 'delete_visit', subject_id=subject_id, visit_id=v.id) }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="link-button" aria-label="Remove the visit on {{ v.visit_date.strftime('%d/%m/%Y') }}">remove</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
+</section>
+{% endmacro %}

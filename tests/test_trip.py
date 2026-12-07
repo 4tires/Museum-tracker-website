@@ -22,10 +22,11 @@ TUESDAY, WEDNESDAY = date(2026, 12, 8), date(2026, 12, 9)
 TRAVELLER = trips.Traveller(born=date(1990, 1, 1), student=False, country="PT", municipality="Lisbon")
 
 
-def museum(mid, city="Lisbon", minutes=60, opens=9, closes=19, prices=None):
+def museum(mid, city="Lisbon", minutes=60, opens=9, closes=19, prices=None, at=None):
     """A museum with one exhibition, open every day. `prices`: weekday -> ticket
     price (default: 10 every day)."""
-    result = Museum(id=mid, name=f"M{mid}", city=city, country="PT", address=f"Street {mid}")
+    result = Museum(id=mid, name=f"M{mid}", city=city, country="PT", address=f"Street {mid}",
+                    latitude=at[0] if at else None, longitude=at[1] if at else None)
     exhibition = Exhibition(id=mid, name="Collection", is_permanent=True, typical_duration_minutes=minutes)
     result.exhibitions = [exhibition]
     result.opening_hours = [
@@ -103,6 +104,36 @@ def test_a_pricier_day_beats_sharing_one_between_cities():
 def test_cities_forced_onto_one_day_are_warned():
     view, _ = build([museum(1), museum(2, city="Porto")])
     assert "set the real travel time" in view.museums[1].time_notes[0]
+
+
+BAIRRO = (38.7139, -9.1394)
+NEARBY = (38.7110, -9.1330)        # a few hundred metres from BAIRRO
+BELEM = (38.6979, -9.2064)         # about 6 km from BAIRRO
+
+
+def test_museums_too_far_to_walk_are_warned_but_share_a_day():
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=BELEM)], end=WEDNESDAY)
+    assert [r.day for r in view.museums] == [TUESDAY, TUESDAY]
+    assert "about 6 km from here" in view.museums[1].time_notes[0]
+
+
+def test_near_museums_and_museums_without_coordinates_are_not_warned():
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=NEARBY), museum(3)])
+    assert not any(r.time_notes for r in view.museums)
+
+
+def test_a_set_travel_time_silences_the_distance_warning():
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=BELEM)], travels={(1, 2): 25})
+    assert not view.museums[1].time_notes
+
+
+def test_a_long_walk_is_noted_and_a_short_one_is_not():
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=NEARBY)], walking={(1, 2): 35})
+    assert "35 min on foot" in view.museums[1].time_notes[0]
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=NEARBY)], walking={(1, 2): 12})
+    assert not view.museums[1].time_notes
+    view, _ = build([museum(1, at=BAIRRO), museum(2, at=NEARBY)], walking={(1, 2): 35}, travels={(1, 2): 35})
+    assert not view.museums[1].time_notes          # the user's own time is not second-guessed
 
 
 def test_better_order_is_suggested_and_can_be_applied():

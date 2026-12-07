@@ -28,21 +28,15 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models import WalkingTime
 
+from .visit_time import WALK_MAX_KM, distance_km
+
 log = logging.getLogger(__name__)
 
-WALK_MAX_KM = 3.0                 # straight line; farther than that nobody walks
 RETRY_AFTER_SECONDS = 300         # pause after a failed lookup
 TIMEOUT_SECONDS = 5
 MATRIX_URL = "https://api.openrouteservice.org/v2/matrix/foot-walking"
 
 _failed_at = None                 # time.monotonic() of the last failure
-
-
-def distance_km(a, b) -> float:
-    """Straight-line distance between two museums (haversine)."""
-    lat1, lon1, lat2, lon2 = map(math.radians, (a.latitude, a.longitude, b.latitude, b.longitude))
-    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-    return 2 * 6371.0 * math.asin(math.sqrt(h))
 
 
 def near_pairs(museums, user_set) -> list[tuple[int, int]]:

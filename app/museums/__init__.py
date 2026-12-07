@@ -16,6 +16,7 @@ from app.models import (
 from .exhibitions import split_exhibitions, is_archived
 from .hours import build_museum_hours, build_opening_hours
 from .periods import age_on
+from . import tracking
 from .passes import (
     MAX_COMPARE, MuseumRef, SORTS, build_pass_comparison, build_pass_list,
     build_pass_museums, build_pass_prices,
@@ -142,6 +143,7 @@ def museum(museum_id):
     return render_template(
         "museums/museum.html",
         museum=museum,
+        activity=_activity(tracking.MUSEUM, museum.id),
         hours=hours,
         exhibitions=exhibitions,
         tickets=tickets,
@@ -173,6 +175,7 @@ def exhibition(exhibition_id):
         exhibition=exhibition,
         museum=exhibition.museum,
         archived=archived,
+        activity=_activity(tracking.EXHIBITION, exhibition.id),
         hours=hours,
         duration=(
             duration_text(exhibition.typical_duration_minutes)
@@ -366,3 +369,58 @@ def delete_trip(trip_id):
     db.session.commit()
     flash(f"Deleted “{name}”.")
     return redirect(url_for("museums.trip", **serialize_trip(_posted_plan())))
+
+
+# --- Your visits, review and wishlist --------------------------------------------------
+
+@bp.app_context_processor
+def _today():
+    return {"today_iso": date.today().isoformat()}
+
+
+def _activity(kind, subject_id):
+    return tracking.activity(kind, current_user.id, subject_id) if current_user.is_authenticated else None
+
+
+def _add_tracking_routes(kind, prefix, model):
+    """/museums/<id>/log etc. and /exhibitions/<id>/log etc., one view each."""
+    def back(subject_id):
+        return redirect(url_for(f"museums.{kind.name}", **{f"{kind.name}_id": subject_id}) + "#your-activity")
+
+    def log(subject_id):
+        db.get_or_404(model, subject_id)
+        ok, message = tracking.save(kind, current_user.id, subject_id, request.form, date.today())
+        flash(message)
+        return back(subject_id)
+
+    def delete_visit(subject_id, visit_id):
+        if not tracking.delete_visit(kind, current_user.id, visit_id):
+            abort(404)
+        flash("Visit removed.")
+        return back(subject_id)
+
+    def delete_review(subject_id):
+        flash("Review deleted." if tracking.delete_review(kind, current_user.id, subject_id)
+              else "You have no review to delete.")
+        return back(subject_id)
+
+    def wishlist(subject_id):
+        subject = db.get_or_404(model, subject_id)
+        wished = request.form.get("action") == "add"
+        if wished and kind is tracking.EXHIBITION and is_archived(subject, date.today()):
+            flash("This exhibition has ended, so it can't go on your wishlist.")
+        else:
+            tracking.set_wished(kind, current_user.id, subject_id, wished)
+            flash("Added to your wishlist." if wished else "Removed from your wishlist.")
+        return back(subject_id)
+
+    base = f"/{prefix}/<int:subject_id>"
+    for path, name, view in ((f"{base}/log", "log", log),
+                             (f"{base}/visits/<int:visit_id>/delete", "delete_visit", delete_visit),
+                             (f"{base}/review/delete", "delete_review", delete_review),
+                             (f"{base}/wishlist", "wishlist", wishlist)):
+        bp.add_url_rule(path, f"{kind.name}_{name}", auth_required()(view), methods=["POST"])
+
+
+_add_tracking_routes(tracking.MUSEUM, "museums", Museum)
+_add_tracking_routes(tracking.EXHIBITION, "exhibitions", Exhibition)

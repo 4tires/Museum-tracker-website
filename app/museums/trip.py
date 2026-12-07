@@ -71,8 +71,8 @@ from .visitor_info import duration_text
 from .visit_time import (
     BREAK_AT, BREAK_MINUTES, MAX_BREAK_MINUTES, MAX_BREAKS, MIN_BREAK_MINUTES,
     MAX_MINUTES, MAX_PERCENT, MAX_TRAVEL_MINUTES, MIN_MINUTES, MIN_PERCENT, MODES,
-    TRAVEL_MINUTES,
-    Estimate, clock, estimate, fit, periods_of, suggest, visit_minutes,
+    TRAVEL_MINUTES, LONG_WALK_MINUTES, WALK_MAX_KM,
+    Estimate, clock, distance_km, estimate, fit, periods_of, suggest, visit_minutes,
 )
 
 MAX_MUSEUMS = 12
@@ -941,6 +941,15 @@ def _far_apart(trip: TripInput, a, b) -> bool:
             and travel_pair(a.id, b.id) not in trip.travels)
 
 
+def _too_far_to_walk(trip: TripInput, a, b) -> Optional[float]:
+    """Km between two museums of one city that are farther apart than a walk, when
+    the user hasn't set the travel time (5 minutes would be wrong); else None."""
+    km = distance_km(a, b)
+    if km is None or km <= WALK_MAX_KM or travel_pair(a.id, b.id) in trip.travels:
+        return None
+    return km if (a.country, _fold(a.city)) == (b.country, _fold(b.city)) else None
+
+
 def _place(result: MuseumResult, slot) -> None:
     result.entry, result.exit = slot.entry, slot.exit
     result.time_notes.extend(slot.notes)
@@ -1057,7 +1066,8 @@ def _order_score(visits: list, trip: TripInput, tr: Traveller, ids: list[int]) -
     _place_day(trial, replace(trip, museum_ids=_reordered(trip.museum_ids, ids)), tr)
     trial.sort(key=lambda r: ids.index(r.museum.id))
     problems = sum(len(r.time_notes) for r in trial)
-    problems += sum(_far_apart(trip, a.museum, b.museum) for a, b in zip(trial, trial[1:]))
+    problems += sum(bool(_far_apart(trip, a.museum, b.museum) or _too_far_to_walk(trip, a.museum, b.museum))
+                    for a, b in zip(trial, trial[1:]))
     lost = sum(max(0, r.wanted_minutes - (r.exit - r.entry)) for r in trial)
     cost, unpriced = Decimal(0), 0
     for r in trial:
@@ -1450,9 +1460,16 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
             on_break = sum(max(0, min(k.end, r.entry) - max(k.start, before.exit))
                            for k in trip.breaks.get(r.day, []))
             r.free = max(0, r.entry - before.exit - r.travel - on_break)
+            km = _too_far_to_walk(trip, r.previous, r.museum)
             if _far_apart(trip, r.previous, r.museum):
                 r.time_notes.append(f"{r.previous.name} is in {r.previous.city}, this is in "
                                     f"{r.museum.city}: set the real travel time.")
+            elif km is not None:
+                r.time_notes.append(f"{r.previous.name} is about {km:.0f} km from here, too far to walk "
+                                    "in the 5 minutes assumed: set the real travel time.")
+            elif r.travel_walking and r.travel >= LONG_WALK_MINUTES:
+                r.time_notes.append(f"{r.travel} min on foot from {r.previous.name}: a long walk, "
+                                    "set the time if you'll go by transport.")
         last_of_day[r.day] = r
 
     def totals_of(plans) -> dict[str, Decimal]:
