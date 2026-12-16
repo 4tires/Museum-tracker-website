@@ -37,6 +37,9 @@ def parse_new_exhibition(form, existing) -> tuple[dict, list[str]]:
     """
     errors: list[str] = []
     name = (form.get("name") or "").strip()
+    name_en = (form.get("name_en") or "").strip()
+    if len(name_en) > NAME_MAX:
+        errors.append(f"The English name can have at most {NAME_MAX} characters.")
     if not name:
         errors.append("Enter a name for the exhibition.")
     elif len(name) > NAME_MAX:
@@ -56,6 +59,7 @@ def parse_new_exhibition(form, existing) -> tuple[dict, list[str]]:
         return {}, errors
     return dict(
         name=name,
+        name_en=name_en or None,
         is_permanent=is_permanent,
         start_date=start,
         end_date=end,

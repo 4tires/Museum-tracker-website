@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note, hours_block %}
+{% from "macros.html" import note, hours_block, name_en %}
 {% from "museums/_tracking.html" import panel with context %}
 
 {% block title %}Museum Tracker · {{ museum.name }}{% endblock %}
@@ -14,7 +14,7 @@
       {% endif %}
       <div>
         <h1>
-          {{ museum.name }}{{ note(museum.notes) }}
+          {{ museum.name }}{{ note(museum.notes) }}{{ name_en(museum) }}
         </h1>
         <p class="museum-location">{{ museum.city }}, {{ museum.country | country_name }}</p>
       <dl class="museum-details">
@@ -59,7 +59,7 @@
             <li>
               <strong>
                 <a href="{{ url_for('museums.exhibition', exhibition_id=e.id) }}">{{ e.name }}</a>
-              </strong>
+              </strong>{{ name_en(e) }}
               {% if e.short_description %}<br><span class="muted">{{ e.short_description }}</span>{% endif %}
             </li>
           {% endfor %}
@@ -73,7 +73,7 @@
             <li>
               <strong>
                   <a href="{{ url_for('museums.exhibition', exhibition_id=e.id) }}">{{ e.name }}</a>
-              </strong>
+              </strong>{{ name_en(e) }}
               {% if e.start_date or e.end_date %}
                 <span class="muted">
                   ({{ e.start_date.strftime("%d/%m/%Y") if e.start_date else "…" }}

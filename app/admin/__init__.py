@@ -98,14 +98,15 @@ def _coerce_lockers(value):
 class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, BaseView):
     edit_template = "admin/museum/edit.html"
     column_list = ("name", "city", "country", "image_url", "website")
-    column_searchable_list = ("name", "city")
+    column_searchable_list = ("name", "name_en", "city")
+    column_labels = {"name_en": "English name"}
     column_filters = ("country", "city")
     column_formatters = {**BaseView.column_formatters, "image_url": _format_image}
     # An explicit list sets the order on the form, so payment methods sit right
     # above payment notes instead of at the end with the other relationships.
     # (It replaces form_excluded_columns: anything not listed isn't on the form.)
     form_columns = (
-        "name", "city", "country", "address", "latitude", "longitude", "website", "image_url",
+        "name", "name_en", "city", "country", "address", "latitude", "longitude", "website", "image_url",
         "description", "notes", "languages",
         "has_lockers", "locker_notes",
         "payment_methods", "payment_notes",
@@ -189,9 +190,10 @@ def _short(field, length=80):
 
 
 class ExhibitionView(BaseView):
-    column_list = ("museum", "name", "is_permanent", "start_date", "end_date",
+    column_list = ("museum", "name", "name_en", "is_permanent", "start_date", "end_date",
                    "typical_duration_minutes", "image_url")
-    column_searchable_list = ("name", "museum.name")
+    column_labels = {"name_en": "English name"}
+    column_searchable_list = ("name", "name_en", "museum.name", "museum.name_en")
     column_filters = ("museum.name", "is_permanent", "start_date", "end_date")
     column_default_sort = ("end_date", True)
     column_formatters = {**BaseView.column_formatters,

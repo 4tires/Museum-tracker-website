@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note %}
+{% from "macros.html" import name_en, note %}
 
 {% block title %}Museum Tracker · {{ museum_pass.name }}{% endblock %}
 
@@ -64,7 +64,7 @@
         {% set mi = loop.index0 %}
         <div class="pass-museum">
           <h3>
-            <a href="{{ url_for('museums.museum', museum_id=pm.museum.id) }}">{{ pm.museum.name }}</a>
+            <a href="{{ url_for('museums.museum', museum_id=pm.museum.id) }}">{{ pm.museum.name }}</a>{{ name_en(pm.museum) }}
             <span class="muted">· {{ pm.museum.city }}</span>
           </h3>
 

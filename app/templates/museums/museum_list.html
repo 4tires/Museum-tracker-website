@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% from "macros.html" import name_en %}
 
 {% block content %}
   <h1>Museums</h1>
   {% for m in museums %}
   <p class="museum_row">
     <img src="{{m.image_url}}" alt="{{m.name}}" width="100px" height="100px"></img>
-    <a href="{{ url_for('museums.museum', museum_id=m.id) }}">{{m.name}}</a>
+    <a href="{{ url_for('museums.museum', museum_id=m.id) }}">{{m.name}}</a>{{ name_en(m) }}
   </p>
   {% endfor %}
 {% endblock %}

@@ -528,7 +528,7 @@
     if (!words.length) return null;
     var rows = [];
     document.querySelectorAll(".suggestion").forEach(function (card) {
-      var name = fold(card.dataset.name);
+      var name = fold(card.dataset.name + " " + card.dataset.nameEn);
       if (!words.every(function (w) { return name.includes(w); })) return;
       rows.push({
         value: card.value,           // "add:<museum id>"

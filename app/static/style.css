@@ -385,3 +385,6 @@ body {
 .link-button { background: none; border: 0; padding: 0; color: #06c; text-decoration: underline; cursor: pointer; font: inherit; }
 .visit-list { padding-left: 1.2rem; }
 @media (max-width: 600px) { .log-row > label { flex: 1 1 8rem; } .log-row input, .log-row select { width: 100%; box-sizing: border-box; } }
+
+/* English name under a museum's or exhibition's original name */
+.name-en { display: block; font-size: max(0.75rem, 0.6em); font-weight: 400; font-style: italic; color: #666; }

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note %}
+{% from "macros.html" import name_en, note %}
 
 {% block title %}Museum Tracker · Passes{% endblock %}
 
@@ -88,7 +88,7 @@
                       <details>
                         <summary>{{ row.museums | length }}</summary>
                         {% for m in row.museums %}
-                          <a href="{{ url_for('museums.museum', museum_id=m.id) }}">{{ m.name }}</a>{% if not loop.last %}<br>{% endif %}
+                          <a href="{{ url_for('museums.museum', museum_id=m.id) }}">{{ m.name }}</a>{{ name_en(m) }}{% if not loop.last and not m.name_en %}<br>{% endif %}
                         {% endfor %}
                       </details>
                     {% else %}

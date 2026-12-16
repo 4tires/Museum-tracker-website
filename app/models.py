@@ -111,6 +111,7 @@ class Museum(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
+    name_en: Mapped[Optional[str]] = mapped_column(String(200))   # shown under the name; empty = none
     # slug: Mapped[str] = mapped_column(String(220))
     country: Mapped[str] = mapped_column(String(2))        # "PT" (see countries.py)
     city: Mapped[str] = mapped_column(String(50))
@@ -286,6 +287,7 @@ class Exhibition(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     museum_id: Mapped[int] = mapped_column(ForeignKey("museum.id"))
     name: Mapped[str] = mapped_column(String(200))
+    name_en: Mapped[Optional[str]] = mapped_column(String(200))   # shown under the name; empty = none
     short_description: Mapped[Optional[str]] = mapped_column(Text)
     long_description: Mapped[Optional[str]] = mapped_column(Text)
     website: Mapped[Optional[str]] = mapped_column(String(254))

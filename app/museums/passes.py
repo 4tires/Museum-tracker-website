@@ -181,6 +181,7 @@ class MuseumRef(NamedTuple):
     name: str
     city: str
     country: str
+    name_en: Optional[str] = None
 
 
 @dataclass
@@ -241,7 +242,8 @@ def build_pass_list(passes, museums_by_pass, *, q="", transport=False,
         keys = sorted({_duration_key(p) for p in mp.prices})
         if needle and not any(
             needle in text.casefold()
-            for text in [mp.name, *(m.name for m in museums), *(m.city for m in museums)]
+            for text in [mp.name, *(m.name for m in museums), *(m.name_en or "" for m in museums),
+                         *(m.city for m in museums)]
         ):
             continue
         if transport and not mp.includes_transport:

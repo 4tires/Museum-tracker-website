@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "macros.html" import name_en %}
 
 {% block title %}Museum Tracker · {{ museum.name }} · Past exhibitions{% endblock %}
 
@@ -13,7 +14,7 @@
         <li>
           <strong>
             <a href="{{ url_for('museums.exhibition', exhibition_id=e.id) }}">{{ e.name }}</a>
-          </strong>
+          </strong>{{ name_en(e) }}
           <span class="muted">
             ({{ e.start_date.strftime("%d/%m/%Y") if e.start_date else "…" }}
             – {{ e.end_date.strftime("%d/%m/%Y") }})

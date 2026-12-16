@@ -91,3 +91,12 @@
     </ul>
   {% endif %}
 {% endmacro %}
+
+
+{# The English name of a museum or exhibition, on its own line under the
+   original. Renders nothing when there is none or it says the same. #}
+{% macro name_en(item) -%}
+  {%- if item.name_en and item.name_en != item.name -%}
+    <span class="name-en">{{ item.name_en }}</span>
+  {%- endif -%}
+{%- endmacro %}

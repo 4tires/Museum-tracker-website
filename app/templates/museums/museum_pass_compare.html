@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note %}
+{% from "macros.html" import name_en, note %}
 
 {% block title %}Museum Tracker · Compare passes{% endblock %}
 
@@ -58,7 +58,7 @@
           {% for row in comparison.rows %}
             <tr>
               <th scope="row">
-                <a href="{{ url_for('museums.museum', museum_id=row.museum.id) }}">{{ row.museum.name }}</a><br>
+                <a href="{{ url_for('museums.museum', museum_id=row.museum.id) }}">{{ row.museum.name }}</a>{{ name_en(row.museum) }}<br>
                 <span class="muted">{{ row.museum.city }}</span>
               </th>
               {% for lines in row.cells %}

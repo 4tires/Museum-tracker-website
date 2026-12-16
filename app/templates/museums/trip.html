@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import note %}
+{% from "macros.html" import note, name_en %}
 
 {# The trip-wide "Duration based on" and "Pace" selects. Days and museums use
    the icon controls below. #}
@@ -177,9 +177,9 @@
           <div class="suggestion-row">
             {% for m in suggestions %}
               <button type="submit" name="action" value="add:{{ m.id }}" class="suggestion"
-                      data-name="{{ m.name }}" data-city="{{ m.city }}" data-country="{{ m.country | country_name }}">
+                      data-name="{{ m.name }}" data-name-en="{{ m.name_en or '' }}" data-city="{{ m.city }}" data-country="{{ m.country | country_name }}">
                 {% if m.image_url %}<img src="{{ m.image_url }}" alt="" loading="lazy">{% else %}<span class="suggestion-blank"></span>{% endif %}
-                <span class="suggestion-name">{{ m.name }}</span>
+                <span class="suggestion-name">{{ m.name }}{{ name_en(m) }}</span>
                 <span class="suggestion-place">{{ m.city }}, {{ m.country | country_name }}</span>
                 <span class="suggestion-add">+ Add</span>
               </button>
@@ -288,7 +288,7 @@
                 <details class="trip-card" id="card-{{ mid }}">
                   <summary id="summary-{{ mid }}">
                     <span class="trip-card-top">
-                      <span class="trip-card-name"><h4>{{ r.museum.name }}</h4> <span class="muted">{{ r.museum.city }}</span></span>
+                      <span class="trip-card-name"><h4>{{ r.museum.name }}</h4> <span class="muted">{{ r.museum.city }}</span>{{ name_en(r.museum) }}</span>
                       <span class="trip-cost">{{ r.plan.cost_text if r.plan else "—" }}</span>
                     </span>
                     <span class="trip-card-line">
@@ -311,7 +311,7 @@
                         {% for e, ticked in r.exhibitions %}
                           <label class="trip-chip">
                             <input type="checkbox" id="ex-{{ e.id }}" name="ex_{{ mid }}" value="{{ e.id }}"{% if ticked %} checked{% endif %}>
-                            <span>{{ e.name }}{% if not e.is_permanent %} <span class="muted">(temporary)</span>{% endif %}</span>
+                            <span>{{ e.name }}{% if not e.is_permanent %} <span class="muted">(temporary)</span>{% endif %}{{ name_en(e) }}</span>
                           </label>
                         {% endfor %}
                       </div>

@@ -59,13 +59,13 @@ def passes():
     current = db.or_(Exhibition.end_date.is_(None), Exhibition.end_date >= today)
     museums_by_pass: dict[int, list[MuseumRef]] = {}
     found = db.session.execute(
-        db.select(Ticket.pass_id, Museum.id, Museum.name, Museum.city, Museum.country)
+        db.select(Ticket.pass_id, Museum.id, Museum.name, Museum.city, Museum.country, Museum.name_en)
         .join(Museum, Museum.id == Ticket.museum_id)
         .where(Ticket.pass_id.is_not(None), Ticket.exhibitions.any(current))
         .distinct()
     ).all()
-    for pass_id, museum_id, name, city, country in found:
-        museums_by_pass.setdefault(pass_id, []).append(MuseumRef(museum_id, name, city, country))
+    for pass_id, museum_id, name, city, country, name_en in found:
+        museums_by_pass.setdefault(pass_id, []).append(MuseumRef(museum_id, name, city, country, name_en))
 
     view = build_pass_list(
         pass_list, museums_by_pass,
