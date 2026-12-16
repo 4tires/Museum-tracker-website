@@ -280,7 +280,7 @@ body {
 .tag { padding: 0 0.35rem; border-radius: 0.25rem; background: #e3f3e5; color: #1c6b2a; font-size: 0.75rem; font-style: normal; }
 .trip-price { font-weight: 600; white-space: nowrap; }
 .trip-day { margin-bottom: 1.5rem; }
-.trip-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 1rem; background: #fff; border: 1px solid #222; border-radius: 0.5rem 0.5rem 0 0; }
+.trip-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 1rem; background: #fff; border: 1px solid #222; border-radius: 0.5rem 0.5rem 0 0; }
 .trip-bar[hidden] { display: none; }
 .trip-grand { font-size: 1.4rem; margin-left: 0.35rem; }
 .trip-updating { opacity: 0.6; }
@@ -344,8 +344,14 @@ body {
 .trip-save { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
 .trip-save label { display: grid; gap: 0.2rem; font-size: 0.9rem; font-weight: 600; }
 .trip-save input[type="text"] { font: inherit; padding: 0.3rem 0.5rem; }
-.trip-saved { list-style: none; padding: 0; }
-.trip-saved li { display: flex; gap: 0.75rem; align-items: baseline; justify-content: space-between; padding: 0.3rem 0; border-top: 1px solid #eee; }
+.saved-trips { list-style: none; padding: 0; }
+.saved-trips > li { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 0; border-top: 1px solid #eee; }
+.saved-trip-info { flex: 1 1 18rem; min-width: 0; }
+.saved-trip-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: baseline; }
+.saved-trip-actions summary { list-style: none; }
+.saved-trip-actions summary::-webkit-details-marker { display: none; }
+.saved-trip-actions details form { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.saved-trip-actions input[type="text"] { font: inherit; padding: 0.3rem 0.5rem; min-width: 0; }
 .trip-undo { position: fixed; left: 50%; bottom: 4.5rem; z-index: 20; transform: translateX(-50%); display: flex; gap: 1rem; align-items: center; width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: 0.6rem 1rem; color: #fff; background: #222; border-radius: 0.5rem; }
 .trip-undo[hidden] { display: none; }
 .trip-undo button { font: inherit; font-weight: 700; color: #fff; background: none; border: 1px solid #fff; border-radius: 0.4rem; padding: 0.2rem 0.75rem; cursor: pointer; }

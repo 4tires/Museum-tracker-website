@@ -316,6 +316,7 @@ def serialize_trip(trip: TripInput) -> dict[str, list[str]]:
 
 def apply_action(trip: TripInput, action: str) -> bool:
     """Apply "add:<id>", "remove:<id>", "up:<id>:<other>", "down:<id>:<other>",
+    "move:<id>:<date>:<first|last>" (to another day, as its first or last visit),
     "break:<date>", "unbreak:<date>:<position>", "order:<date>:<id,id,...>"
     (those museums, in this order, in the places they hold in the list) or "update". Up and down trade places with `other`, the neighbour on the same
     day, which need not be next to it in the list.
@@ -328,6 +329,23 @@ def apply_action(trip: TripInput, action: str) -> bool:
         if len(set(ids)) != len(ids) or not set(ids) <= set(trip.museum_ids):
             return False
         trip.museum_ids = _reordered(trip.museum_ids, ids)
+        return True
+    if verb == "move":
+        raw_id, _, rest = raw.partition(":")
+        raw_day, _, where = rest.partition(":")
+        d = _date(raw_day)
+        if (not raw_id.isdigit() or int(raw_id) not in trip.museum_ids
+                or d is None or not trip.start <= d <= trip.end or where not in ("first", "last")):
+            return False
+        mid = int(raw_id)
+        # A day shows its museums in list order, so the ends of the list are
+        # also the ends of the day.
+        trip.museum_ids.remove(mid)
+        trip.museum_ids.insert(0 if where == "first" else len(trip.museum_ids), mid)
+        trip.days[mid] = d
+        # The arrival and the ticket were for the old day.
+        trip.entries.pop(mid, None)
+        trip.picks.pop(mid, None)
         return True
     if verb in ("break", "unbreak"):
         raw, _, position = raw.partition(":")

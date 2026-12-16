@@ -24,6 +24,7 @@ from .passes import (
 from .tickets import build_tickets
 from .trip import MAX_DAYS, MAX_MUSEUMS, Traveller, apply_action, build_trip, parse_trip, serialize_trip
 from .trip_export import trip_to_ics
+from .saved_trips import saved_trip_rows
 from .walking import walking_times
 from .visit_time import MAX_BREAKS, MAX_TRAVEL_MINUTES, MODES, PERCENTS
 from .visitor_info import build_audioguides, build_guided_visits, duration_text
@@ -272,16 +273,12 @@ def trip():
         return redirect(url_for("museums.trip", **serialize_trip(plan)))
 
     view, traveller = _build_view(plan)
-    saved_trips = db.session.execute(
-        db.select(SavedTrip).where(SavedTrip.user_id == current_user.id).order_by(SavedTrip.name)
-    ).scalars().all()
     ages = sorted({age_on(traveller.born, plan.start), age_on(traveller.born, plan.end)})
 
     return render_template(
         "museums/trip.html",
         plan=plan,
         view=view,
-        saved_trips=saved_trips,
         plan_query=urlencode(serialize_trip(plan), doseq=True),
         export_params=serialize_trip(plan),
         traveller=traveller,
@@ -349,7 +346,7 @@ def save_trip():
             db.select(SavedTrip.id).where(SavedTrip.user_id == current_user.id, SavedTrip.name == name)
         ).first()
         if taken:
-            flash(f"You already have a trip called “{name}”. Delete that trip below, or save this one under another name.")
+            flash(f"You already have a trip called “{name}”. Delete or rename that trip in My trips, or save this one under another name.")
         else:
             db.session.add(SavedTrip(user_id=current_user.id, name=name,
                                      query=urlencode(serialize_trip(plan), doseq=True)))
@@ -358,17 +355,55 @@ def save_trip():
     return redirect(url_for("museums.trip", **serialize_trip(plan)))
 
 
-@bp.post("/trip/saved/<int:trip_id>/delete")
+@bp.route("/trips")
 @auth_required()
-def delete_trip(trip_id):
+def my_trips():
+    return render_template("museums/trips.html", trips=saved_trip_rows(current_user.id, date.today()))
+
+
+def _own_trip(trip_id):
     saved = db.session.get(SavedTrip, trip_id)
     if saved is None or saved.user_id != current_user.id:      # not yours: as if not there
         abort(404)
+    return saved
+
+
+def _back_to_trips():
+    """The list the rename or delete was made from: /me or /trips."""
+    if request.form.get("back") == "me":
+        return redirect(url_for("users.me") + "#my-trips")
+    return redirect(url_for("museums.my_trips"))
+
+
+@bp.post("/trip/saved/<int:trip_id>/rename")
+@auth_required()
+def rename_trip(trip_id):
+    saved = _own_trip(trip_id)
+    name = request.form.get("name", "").strip()[:80]
+    taken = db.session.execute(
+        db.select(SavedTrip.id).where(
+            SavedTrip.user_id == current_user.id, SavedTrip.name == name, SavedTrip.id != saved.id)
+    ).first()
+    if not name:
+        flash("A trip needs a name.")
+    elif taken:
+        flash(f"You already have a trip called “{name}”. Pick another name.")
+    else:
+        saved.name = name
+        db.session.commit()
+        flash(f"Renamed to “{name}”.")
+    return _back_to_trips()
+
+
+@bp.post("/trip/saved/<int:trip_id>/delete")
+@auth_required()
+def delete_trip(trip_id):
+    saved = _own_trip(trip_id)
     name = saved.name
     db.session.delete(saved)
     db.session.commit()
     flash(f"Deleted “{name}”.")
-    return redirect(url_for("museums.trip", **serialize_trip(_posted_plan())))
+    return _back_to_trips()
 
 
 # --- Your visits, review and wishlist --------------------------------------------------

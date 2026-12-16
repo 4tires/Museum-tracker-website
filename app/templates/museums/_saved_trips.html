@@ -1,0 +1,35 @@
+{# The user's saved trips (rows from museums/saved_trips.py), with open, rename
+   and delete. `back` is the page to return to afterwards: "trips" or "me". #}
+{% macro trip_list(trips, back) %}
+  <ul class="saved-trips">
+    {% for t in trips %}
+      <li>
+        <div class="saved-trip-info">
+          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}">{{ t.name }}</a></strong>
+          <span class="muted">
+            · {{ t.start.day }} {{ t.start.strftime("%b") }}{% if t.end != t.start %} – {{ t.end.day }} {{ t.end.strftime("%b") }}{% endif %} {{ t.end.year }}
+            {%- if t.past %} · past{% endif %}
+          </span>
+          <br><span class="muted">{{ t.museums | join(", ") if t.museums else "Its museums are no longer on the site." }}</span>
+        </div>
+        <div class="saved-trip-actions">
+          <details>
+            <summary class="link-button">Rename</summary>
+            <form method="post" action="{{ url_for('museums.rename_trip', trip_id=t.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="back" value="{{ back }}">
+              <input type="text" name="name" value="{{ t.name }}" maxlength="80" required aria-label="New name for {{ t.name }}">
+              <button type="submit">Save name</button>
+            </form>
+          </details>
+          <form method="post" action="{{ url_for('museums.delete_trip', trip_id=t.id) }}"
+                data-name="{{ t.name }}" onsubmit="return confirm('Delete “' + this.dataset.name + '”?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="back" value="{{ back }}">
+            <button type="submit" class="link-button" aria-label="Delete {{ t.name }}">Delete</button>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}

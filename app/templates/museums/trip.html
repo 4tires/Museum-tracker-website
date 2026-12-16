@@ -244,19 +244,43 @@
                   {% if r.free >= 5 %}<span class="trip-free">{{ duration_text(r.free) }} free</span>{% endif %}
                 </div>
               {% endif %}
-              <article class="trip-museum{% if day.museums | length > 1 %} movable{% endif %}" data-mid="{{ mid }}" data-day="{{ iso }}">
+              {% set movable = day.museums | length > 1 or r.days | length > 1 %}
+              <article class="trip-museum{% if movable %} movable{% endif %}" data-mid="{{ mid }}" data-day="{{ iso }}">
                 {# Remove and move sit beside the card's header, not inside it, so
                    they never open or close the card. #}
                 <button type="submit" id="remove-{{ mid }}" name="action" value="remove:{{ mid }}" class="trip-remove"
                         title="Remove" aria-label="Remove {{ r.museum.name }}">✕</button>
-                {% if day.museums | length > 1 %}
+                {# Within the day they trade places with the neighbour; past the day's
+                   first or last museum they go to the nearest day it is open. #}
+                {% if movable %}
+                  {% set open_days = r.days | rejectattr("closed") | list %}
+                  {% set earlier = open_days | selectattr("date", "lt", day.date) | list | last %}
+                  {% set later = open_days | selectattr("date", "gt", day.date) | list | first %}
                   <span class="trip-move">
-                    <button type="submit" id="up-{{ mid }}" name="action"
-                            value="up:{{ mid }}:{{ loop.previtem.museum.id if loop.previtem is defined else mid }}"
-                            aria-label="Move {{ r.museum.name }} up"{% if loop.first %} disabled{% endif %}>↑</button>
-                    <button type="submit" id="down-{{ mid }}" name="action"
-                            value="down:{{ mid }}:{{ loop.nextitem.museum.id if loop.nextitem is defined else mid }}"
-                            aria-label="Move {{ r.museum.name }} down"{% if loop.last %} disabled{% endif %}>↓</button>
+                    {% if not loop.first %}
+                      {% set up = "up:%d:%d" % (mid, loop.previtem.museum.id) %}
+                      {% set up_label = "Move up" %}
+                    {% elif earlier %}
+                      {% set up = "move:%d:%s:last" % (mid, earlier.date.isoformat()) %}
+                      {% set up_label = "Move to %s %d %s" % (earlier.date.strftime("%a"), earlier.date.day, earlier.date.strftime("%b")) %}
+                    {% else %}
+                      {% set up = "" %}
+                      {% set up_label = "Move up" %}
+                    {% endif %}
+                    {% if not loop.last %}
+                      {% set down = "down:%d:%d" % (mid, loop.nextitem.museum.id) %}
+                      {% set down_label = "Move down" %}
+                    {% elif later %}
+                      {% set down = "move:%d:%s:first" % (mid, later.date.isoformat()) %}
+                      {% set down_label = "Move to %s %d %s" % (later.date.strftime("%a"), later.date.day, later.date.strftime("%b")) %}
+                    {% else %}
+                      {% set down = "" %}
+                      {% set down_label = "Move down" %}
+                    {% endif %}
+                    <button type="submit" id="up-{{ mid }}" name="action" value="{{ up }}" title="{{ up_label }}"
+                            aria-label="{{ up_label }}: {{ r.museum.name }}"{% if not up %} disabled{% endif %}>↑</button>
+                    <button type="submit" id="down-{{ mid }}" name="action" value="{{ down }}" title="{{ down_label }}"
+                            aria-label="{{ down_label }}: {{ r.museum.name }}"{% if not down %} disabled{% endif %}>↓</button>
                   </span>
                 {% endif %}
 
@@ -520,23 +544,9 @@
       </label>
       <button type="submit">Save trip</button>
     </form>
-    <p class="muted"><small>A name you already used is refused: delete that trip first, or pick another name.</small></p>
+    <p class="muted"><small>A name you already used is refused: delete or rename that trip first, or pick another name.</small></p>
 
-    {% if saved_trips %}
-      <h3>Saved trips</h3>
-      <ul class="trip-saved">
-        {% for saved in saved_trips %}
-          <li>
-            <a href="{{ url_for('museums.trip') }}?{{ saved.query }}">{{ saved.name }}</a>
-            <form method="post" action="{{ url_for('museums.delete_trip', trip_id=saved.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="query" value="{{ plan_query }}">
-              <button type="submit" class="link-button" aria-label="Delete {{ saved.name }}">Delete</button>
-            </form>
-          </li>
-        {% endfor %}
-      </ul>
-    {% endif %}
+    <p><a href="{{ url_for('museums.my_trips') }}">See your saved trips</a></p>
   </section>
 
   {# Shown by static/trip.js after a museum is removed. #}

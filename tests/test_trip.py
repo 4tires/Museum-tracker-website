@@ -178,3 +178,25 @@ def test_calendar_has_visits_and_breaks():
     assert "DTSTART:20261208T090000\r\n" in text
     assert "SUMMARY:Lunch\\, then\\; coffee\r\n" in text
     assert all(len(line.encode()) <= 75 for line in text.split("\r\n"))
+
+
+def test_move_to_an_earlier_day_as_its_last_visit():
+    plan = trips.TripInput(TUESDAY, WEDNESDAY, museum_ids=[1, 2, 3],
+                           days={1: TUESDAY, 2: WEDNESDAY, 3: TUESDAY}, entries={2: 600}, picks={2: 200})
+    assert trips.apply_action(plan, f"move:2:{TUESDAY}:last")
+    assert plan.museum_ids == [1, 3, 2] and plan.days[2] == TUESDAY
+    assert 2 not in plan.entries and 2 not in plan.picks
+
+
+def test_move_to_a_later_day_as_its_first_visit():
+    plan = trips.TripInput(TUESDAY, WEDNESDAY, museum_ids=[1, 2, 3],
+                           days={1: TUESDAY, 2: TUESDAY, 3: WEDNESDAY})
+    assert trips.apply_action(plan, f"move:2:{WEDNESDAY}:first")
+    assert plan.museum_ids == [2, 1, 3] and plan.days[2] == WEDNESDAY
+
+
+def test_bad_moves_change_nothing():
+    for action in ("move:1:2030-01-01:first", "move:9:2026-12-09:first", "move:1:2026-12-09:middle", "move:1"):
+        plan = trips.TripInput(TUESDAY, WEDNESDAY, museum_ids=[1, 2])
+        assert not trips.apply_action(plan, action)
+        assert plan.museum_ids == [1, 2] and not plan.days

@@ -354,7 +354,7 @@
       commitTyped();
       keepAllDays();
       swapArrivals(action);
-    } else if (/^((un)?break|order):/.test(action)) {
+    } else if (/^((un)?break|order|move):/.test(action)) {
       commitTyped();
       keepAllDays();
     }

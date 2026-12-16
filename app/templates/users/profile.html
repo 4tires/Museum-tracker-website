@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "museums/_saved_trips.html" import trip_list with context %}
 
 {# One template for the user's own page (public=False) and the public profile
    (public=True). The view never contains private data when public, so the
@@ -177,6 +178,17 @@
         · <a href="{{ url_for('museums.trip', **view.wishlist_trip_params) }}">Plan a trip with my wishlist</a>
       {% endif %}
     </p>
+  {% endif %}
+
+  {% if not public %}
+    <section class="profile-section" id="my-trips">
+      <h2>My trips</h2>
+      {% if trips %}
+        {{ trip_list(trips, "me") }}
+      {% else %}
+        <p class="muted">No saved trips yet.</p>
+      {% endif %}
+    </section>
   {% endif %}
 
   <section class="profile-section">

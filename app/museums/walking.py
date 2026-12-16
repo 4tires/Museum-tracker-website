@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS = 300         # pause after a failed lookup
 TIMEOUT_SECONDS = 5
-MATRIX_URL = "https://api.openrouteservice.org/v2/matrix/foot-walking"
+MATRIX_URL = "https://api.heigit.org/openrouteservice/v2/matrix/foot-walking"
 
 _failed_at = None                 # time.monotonic() of the last failure
 

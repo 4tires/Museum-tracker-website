@@ -98,3 +98,38 @@ def test_only_the_owner_sees_and_deletes_a_trip(app, users):
 
     client_for(app, "ana").post(f"/trip/saved/{trip.id}/delete", data={"query": ""})
     assert saved(app) == []
+
+
+def test_trips_are_listed_on_their_page_and_on_me(app, users):
+    ana = client_for(app, "ana")
+    ana.post("/trip/saved", data={"name": "Lisbon in December", "query": QUERY})
+    for url in ("/trips", "/me"):
+        page = ana.get(url).get_data(as_text=True)
+        assert "Lisbon in December" in page and "8 Dec" in page and "M1" in page
+    assert "Lisbon in December" not in client_for(app, "rui").get("/trips").get_data(as_text=True)
+
+
+def test_trips_stay_off_the_public_profile(app, users):
+    ana = client_for(app, "ana")
+    ana.post("/trip/saved", data={"name": "Secret plan", "query": QUERY})
+    ana.post("/me/privacy", data={"is_public": "1"})
+    page = app.test_client().get("/users/ana")
+    assert page.status_code == 200 and "Secret plan" not in page.get_data(as_text=True)
+
+
+def test_rename(app, users):
+    ana = client_for(app, "ana")
+    ana.post("/trip/saved", data={"name": "One", "query": QUERY})
+    ana.post("/trip/saved", data={"name": "Two", "query": QUERY})
+    one = next(t for t in saved(app) if t.name == "One")
+    url = f"/trip/saved/{one.id}/rename"
+
+    assert client_for(app, "rui").post(url, data={"name": "Mine now"}).status_code == 404
+    page = ana.post(url, data={"name": "Two"}, follow_redirects=True)
+    assert "already have a trip called" in page.get_data(as_text=True)
+    ana.post(url, data={"name": "   "})
+    assert sorted(t.name for t in saved(app)) == ["One", "Two"]
+
+    response = ana.post(url, data={"name": "Three", "back": "me"})
+    assert response.location.endswith("/me#my-trips")
+    assert sorted(t.name for t in saved(app)) == ["Three", "Two"]

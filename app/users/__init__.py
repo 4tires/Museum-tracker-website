@@ -20,6 +20,7 @@ from app.models import (
     Exhibition, ExhibitionReview, ExhibitionVisit, ExhibitionWishlist,
     MuseumReview, MuseumVisit, MuseumWishlist, User,
 )
+from app.museums.saved_trips import saved_trip_rows
 from app.museums.trip import MAX_MUSEUMS
 from .profile import build_profile
 
@@ -66,6 +67,7 @@ def me():
     return render_template(
         "users/profile.html", view=_profile(user, public=False),
         public=False, is_own=True, is_public=user.is_public,
+        trips=saved_trip_rows(user.id, date.today()),
     )
 
 
