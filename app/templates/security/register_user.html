@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "security/_macros.html" import render_field_with_errors %}
+{% from "security/_municipality.html" import municipality %}
 
 {% block title %}Museum Tracker · Register{% endblock %}
 
@@ -23,7 +24,7 @@
       {{ render_field_with_errors(register_user_form.birth_date) }}
       {{ render_field_with_errors(register_user_form.is_student) }}
       {{ render_field_with_errors(register_user_form.resident_country) }}
-      {{ render_field_with_errors(register_user_form.resident_municipality) }}
+      {{ municipality(register_user_form) }}
       {{ render_field_with_errors(register_user_form.password) }}
       {% if register_user_form.password_confirm %}
         {{ render_field_with_errors(register_user_form.password_confirm) }}

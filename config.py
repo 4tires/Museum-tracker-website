@@ -22,4 +22,16 @@ class Config:
     SECURITY_USERNAME_REQUIRED = True
     SECURITY_SEND_REGISTER_EMAIL = False
     # SECURITY_CONFIRMABLE = True
-    # SECURITY_RECOVERABLE = True
+    SECURITY_CHANGEABLE = True
+    SECURITY_POST_CHANGE_VIEW = "/me"
+    # "Forgot your password?" needs a way to send email, so it is on only when
+    # MAIL_SERVER is set in .env.
+    MAIL_SERVER = os.environ.get("MAIL_SERVER")
+    MAIL_PORT = int(os.environ.get("MAIL_PORT", 587))
+    MAIL_USE_TLS = os.environ.get("MAIL_USE_TLS", "true").lower() == "true"
+    MAIL_USERNAME = os.environ.get("MAIL_USERNAME")
+    MAIL_PASSWORD = os.environ.get("MAIL_PASSWORD")
+    MAIL_DEFAULT_SENDER = os.environ.get("MAIL_DEFAULT_SENDER")
+    SECURITY_EMAIL_SENDER = MAIL_DEFAULT_SENDER
+    SECURITY_RECOVERABLE = bool(MAIL_SERVER)
+    SECURITY_SEND_PASSWORD_CHANGE_EMAIL = bool(MAIL_SERVER)

@@ -17,6 +17,9 @@ from .exhibitions import split_exhibitions, is_archived
 from .hours import build_museum_hours, build_opening_hours
 from .periods import age_on
 from . import tracking
+from .museum_list import build_museum_list, SORTS as MUSEUM_SORTS
+from .open_now import open_status
+from .reviews import reviews_of
 from .passes import (
     MAX_COMPARE, MuseumRef, SORTS, build_pass_comparison, build_pass_list,
     build_pass_museums, build_pass_prices,
@@ -33,16 +36,23 @@ from .visitor_info import build_audioguides, build_guided_visits, duration_text
 bp = Blueprint("museums", __name__)
 
 @bp.route("/")
-def index():
-    return render_template("museums/index.html")
-
-
 @bp.route("/museums")
 def museums():
-    # TODO: list museums (add search/filter by city, country, category later)
-    stmt = db.select(Museum).order_by(Museum.name)
-    museum_list = db.session.execute(stmt).scalars().all()
-    return render_template("museums/museum_list.html", museums=museum_list)
+    all_museums = db.session.execute(
+        db.select(Museum).options(
+            selectinload(Museum.exhibitions),
+            selectinload(Museum.tickets).selectinload(Ticket.exhibitions),
+            selectinload(Museum.opening_hours).selectinload(OpeningHours.exhibitions),
+        )
+    ).scalars().all()
+    view = build_museum_list(
+        all_museums, datetime.now(timezone.utc), date.today(),
+        q=request.args.get("q", "").strip(),
+        city=request.args.get("city", ""),
+        open_today=request.args.get("open") == "1",
+        sort=request.args.get("sort", "name"),
+    )
+    return render_template("museums/museum_list.html", view=view, sorts=MUSEUM_SORTS)
 
 
 @bp.route("/passes")
@@ -145,6 +155,8 @@ def museum(museum_id):
         "museums/museum.html",
         museum=museum,
         activity=_activity(tracking.MUSEUM, museum.id),
+        reviews=reviews_of(tracking.MUSEUM, museum.id, _viewer_id()),
+        status=open_status(museum, datetime.now(timezone.utc)),
         hours=hours,
         exhibitions=exhibitions,
         tickets=tickets,
@@ -177,6 +189,7 @@ def exhibition(exhibition_id):
         museum=exhibition.museum,
         archived=archived,
         activity=_activity(tracking.EXHIBITION, exhibition.id),
+        reviews=reviews_of(tracking.EXHIBITION, exhibition.id, _viewer_id()),
         hours=hours,
         duration=(
             duration_text(exhibition.typical_duration_minutes)
@@ -411,6 +424,10 @@ def delete_trip(trip_id):
 @bp.app_context_processor
 def _today():
     return {"today_iso": date.today().isoformat()}
+
+
+def _viewer_id():
+    return current_user.id if current_user.is_authenticated else None
 
 
 def _activity(kind, subject_id):

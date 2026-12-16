@@ -200,3 +200,11 @@ def test_bad_moves_change_nothing():
         plan = trips.TripInput(TUESDAY, WEDNESDAY, museum_ids=[1, 2])
         assert not trips.apply_action(plan, action)
         assert plan.museum_ids == [1, 2] and not plan.days
+
+
+def test_five_minutes_of_travel_can_be_set_over_a_walking_time():
+    plan = trips.parse_trip(MultiDict([("m", "1"), ("m", "2"), ("travel_1_2", "5")]), TUESDAY)
+    assert plan.travels == {(1, 2): 5}
+    plan.walking = {(1, 2): 17}
+    assert trips._travel(plan, 1, 2) == 5
+    assert trips.serialize_trip(plan)["travel_1_2"] == ["5"]

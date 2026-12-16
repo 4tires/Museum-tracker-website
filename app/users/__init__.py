@@ -15,6 +15,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from flask_security import auth_required, current_user
 from sqlalchemy.orm import selectinload
 
+from app.auth.forms import AccountForm
 from app.extensions import db
 from app.models import (
     Exhibition, ExhibitionReview, ExhibitionVisit, ExhibitionWishlist,
@@ -69,6 +70,22 @@ def me():
         public=False, is_own=True, is_public=user.is_public,
         trips=saved_trip_rows(user.id, date.today()),
     )
+
+
+@bp.route("/me/edit", methods=["GET", "POST"])
+@auth_required()
+def edit_account():
+    user = current_user._get_current_object()
+    form = AccountForm(user)
+    if form.validate_on_submit():
+        # Named one by one: nothing else on the user can be changed from here.
+        for name in ("first_name", "last_name", "birth_date", "is_student",
+                     "resident_country", "resident_municipality"):
+            setattr(user, name, form[name].data)
+        db.session.commit()
+        flash("Your account was updated.")
+        return redirect(url_for("users.me"))
+    return render_template("users/edit_account.html", form=form)
 
 
 @bp.post("/me/privacy")

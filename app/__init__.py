@@ -26,6 +26,9 @@ def create_app(config_class=Config):
     db.init_app(app)
     migrate.init_app(app, db)
     csrf.init_app(app)
+    if app.config.get("MAIL_SERVER"):
+        from flask_mailman import Mail
+        Mail(app)
 
     # Import models so Flask-Migrate can see them.
     from . import models  # noqa: F401

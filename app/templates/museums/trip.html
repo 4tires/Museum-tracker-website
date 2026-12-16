@@ -238,7 +238,7 @@
                     <span>Travel time from {{ r.previous.name }}</span>
                     <span class="trip-minutes">
                       <input type="number" id="{{ r.travel_key }}" name="{{ r.travel_key }}" data-travel
-                             {% if r.travel_walking %}data-walking {% endif %}min="0" max="{{ max_travel }}" value="{{ r.travel }}"> min</span>
+                             {% if r.travel_auto %}data-auto-travel {% endif %}min="0" max="{{ max_travel }}" value="{{ r.travel }}"> min</span>
                     {% if r.travel_walking %}<small class="muted">on foot</small>{% endif %}
                   </label>
                   {% if r.free >= 5 %}<span class="trip-free">{{ duration_text(r.free) }} free</span>{% endif %}

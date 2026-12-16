@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "security/_macros.html" import render_field_with_errors %}
+{% from "security/_municipality.html" import municipality %}
+
+{% block title %}Museum Tracker · Edit account{% endblock %}
+
+{% block content %}
+  <div class="auth-card">
+    <h1>Edit account</h1>
+    <p class="muted">Ticket prices in the trip planner are worked out from these.</p>
+    <form method="post" class="auth-form">
+      {{ form.hidden_tag() }}
+      {{ render_field_with_errors(form.first_name) }}
+      {{ render_field_with_errors(form.last_name) }}
+      {{ render_field_with_errors(form.birth_date) }}
+      {{ render_field_with_errors(form.is_student) }}
+      {{ render_field_with_errors(form.resident_country) }}
+      {{ municipality(form) }}
+      {{ form.submit() }}
+    </form>
+    <p class="auth-alt"><a href="{{ url_for('users.me') }}">Cancel</a></p>
+  </div>
+{% endblock %}

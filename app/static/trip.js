@@ -28,8 +28,9 @@
     form.querySelectorAll("input[data-auto]").forEach(function (input) {
       if (input.type === "hidden" || input.checked) params.delete(input.name);
     });
-    // A walking time that was looked up isn't the user's choice until it is edited.
-    form.querySelectorAll("input[data-walking]").forEach(function (input) {
+    // A travel time that was filled in (the default, or a looked-up walk) isn't
+    // the user's choice until it is edited. After that any value is, 5 included.
+    form.querySelectorAll("input[data-auto-travel]").forEach(function (input) {
       if (input.value === input.defaultValue) params.delete(input.name);
     });
     params.set("action", action);

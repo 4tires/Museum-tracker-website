@@ -58,6 +58,7 @@ from itertools import combinations, permutations
 from typing import Optional
 
 from ..countries import lives_in
+from ..municipalities import place_key
 from .exhibitions import exhibition_sort_key, set_title
 from .holidays import public_holiday_name
 from .hours import DayOpening, opening_on, rule_text
@@ -228,7 +229,9 @@ def parse_trip(args, today: date) -> TripInput:
         minutes = args.get(key) or ""
         if found and minutes.isdigit():
             a, b = int(found[1]), int(found[2])
-            if a in trip.museum_ids and b in trip.museum_ids and int(minutes) != TRAVEL_MINUTES:
+            # Any value sent is the user's, 5 included: the page leaves out the
+            # times it filled in itself (data-auto-travel, see trip.js).
+            if a in trip.museum_ids and b in trip.museum_ids:
                 trip.travels[travel_pair(a, b)] = min(int(minutes), MAX_TRAVEL_MINUTES)
 
     if args.get("mode") in MODES:
@@ -476,6 +479,7 @@ class MuseumResult:
     travel: int = TRAVEL_MINUTES
     travel_key: str = ""                          # the form field holding the travel time
     travel_walking: bool = False                  # a looked-up walking time, not the user's or the default
+    travel_auto: bool = True                      # not set by the user: looked up or the default
     free: int = 0                                 # spare minutes since the visit before
     # Working data for the later steps.
     current: list = field(default_factory=list)
@@ -569,7 +573,7 @@ def _fold(text) -> str:
 
 def _eligible(c, tr: Traveller, d: date) -> bool:
     """Do a Ticket's / PassPrice's audience conditions fit the user on this date?"""
-    if c.resident_municipality and _fold(c.resident_municipality) != _fold(tr.municipality):
+    if c.resident_municipality and place_key(c.resident_municipality) != place_key(tr.municipality):
         return False
     if c.resident_country and not lives_in(c.resident_country, tr.country):
         return False
@@ -1474,7 +1478,8 @@ def build_trip(trip: TripInput, tr: Traveller, museums: list, passes: list,
             r.previous = before.museum
             a, b = travel_pair(r.previous.id, r.museum.id)
             r.travel, r.travel_key = _travel(trip, a, b), f"travel_{a}_{b}"
-            r.travel_walking = (a, b) in trip.walking and (a, b) not in trip.travels
+            r.travel_auto = (a, b) not in trip.travels
+            r.travel_walking = (a, b) in trip.walking and r.travel_auto
             on_break = sum(max(0, min(k.end, r.entry) - max(k.start, before.exit))
                            for k in trip.breaks.get(r.day, []))
             r.free = max(0, r.entry - before.exit - r.travel - on_break)

@@ -13,3 +13,5 @@ argon2-cffi
 pycountry
 holidays
 python-dateutil
+Flask-Mailman
+tzdata

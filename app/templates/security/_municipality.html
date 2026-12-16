@@ -1,0 +1,15 @@
+{# The municipality dropdown; the text box shows only while "Other" is picked (style.css). #}
+{% macro municipality(form) %}
+  <div class="municipality">
+    <div class="fs-div">
+      {{ form.resident_municipality.label }}
+      {{ form.resident_municipality(required=true) }}
+      {% for error in form.resident_municipality.errors %}<span class="fs-error-msg">{{ error }}</span>{% endfor %}
+    </div>
+    <div class="fs-div municipality-other">
+      {{ form.municipality_other.label }}
+      {{ form.municipality_other(maxlength=50) }}
+      {% for error in form.municipality_other.errors %}<span class="fs-error-msg">{{ error }}</span>{% endfor %}
+    </div>
+  </div>
+{% endmacro %}

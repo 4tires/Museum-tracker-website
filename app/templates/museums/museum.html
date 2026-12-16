@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "macros.html" import note, hours_block, name_en %}
 {% from "museums/_tracking.html" import panel with context %}
+{% from "museums/_reviews.html" import reviews_section %}
 
 {% block title %}Museum Tracker · {{ museum.name }}{% endblock %}
 
@@ -17,6 +18,9 @@
           {{ museum.name }}{{ note(museum.notes) }}{{ name_en(museum) }}
         </h1>
         <p class="museum-location">{{ museum.city }}, {{ museum.country | country_name }}</p>
+        {% if status %}
+          <p class="open-status {{ status.kind }}"><strong>{{ status.headline }}</strong>{% if status.detail %} · {{ status.detail }}{% endif %}</p>
+        {% endif %}
       <dl class="museum-details">
         <dt>Address</dt>
         <dd>{{ museum.address }}</dd>
@@ -39,6 +43,8 @@
     </header>
 
     {{ panel("museum", museum.id, activity) }}
+
+    {{ reviews_section(reviews) }}
 
     <section>
       <h2>About</h2>

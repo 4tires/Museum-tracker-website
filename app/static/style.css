@@ -388,3 +388,24 @@ body {
 
 /* English name under a museum's or exhibition's original name */
 .name-en { display: block; font-size: max(0.75rem, 0.6em); font-weight: 400; font-style: italic; color: #666; }
+
+/* Municipality dropdown: the text box appears only for "Other" */
+.municipality { display: grid; gap: 1rem; }
+.municipality .municipality-other { display: none; }
+.municipality:has(option[value="__other__"]:checked) .municipality-other { display: grid; }
+
+/* Museum list */
+.museum-list { list-style: none; margin: 0; padding: 0; }
+.museum-list > li { display: flex; gap: 0.9rem; align-items: center; padding: 0.75rem 0; border-top: 1px solid #eee; }
+.museum-list > li > div { min-width: 0; }
+.museum-list img, .museum-list-noimage { width: 96px; height: 96px; flex: none; object-fit: cover; border-radius: 8px; background: #f0f0f0; }
+.museum-list-name { font-weight: 600; }
+.museum-list-facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin: 0.3rem 0 0; font-size: 0.9rem; }
+.open-status { margin: 0.3rem 0 0; font-size: 0.9rem; }
+.open-status.open strong { color: #1c7a3a; }
+.open-status.closed strong { color: #a33a2b; }
+
+/* Other people's reviews */
+.rating-average strong { font-size: 1.3rem; }
+.review { border-top: 1px solid #eee; padding: 0.6rem 0; }
+.review p { margin: 0.2rem 0; }
