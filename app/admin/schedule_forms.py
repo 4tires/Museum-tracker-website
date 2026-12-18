@@ -2,11 +2,11 @@
 
 from sqlalchemy.orm import joinedload
 from wtforms import SelectField
+from wtforms.fields import SelectChoice
 
 from .. import models
 from ..extensions import db
-from ..museums.hours import WEEKDAYS
-from .hours_edit import ORDINALS
+from ..museums.hours import ORDINALS, WEEKDAYS
 
 
 def _int_or_none(value):
@@ -14,7 +14,8 @@ def _int_or_none(value):
 
 
 def _choices(options):
-    return dict(choices=[("", "—"), *options], coerce=_int_or_none)
+    return dict(choices=[SelectChoice("", "—"), *(SelectChoice(v, label) for v, label in options)],
+                coerce=_int_or_none)
 
 
 # Weekday and week of the month are stored as numbers; show names instead.

@@ -1,5 +1,5 @@
-from flask import abort, flash, redirect, request, url_for
-from flask_admin import Admin, AdminIndexView, BaseView, expose
+from flask import abort, redirect, request, url_for
+from flask_admin import Admin, AdminIndexView
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.model.template import EndpointLinkRowAction
 from flask_admin.theme import Bootstrap4Theme
@@ -7,9 +7,8 @@ from flask_security import hash_password, current_user
 from flask_wtf import FlaskForm
 from markupsafe import Markup
 from wtforms import FloatField, PasswordField, SelectField
+from wtforms.fields import SelectChoice
 from wtforms.validators import NumberRange, Optional, ValidationError
-from datetime import date
-from flask_admin.actions import action
 from flask_admin.contrib.sqla.fields import QuerySelectField
 from flask_admin.form import rules
 from sqlalchemy import inspect
@@ -22,7 +21,6 @@ from .schedule_forms import (
 
 
 from ..countries import COUNTRY_CHOICES
-from ..museums.exhibitions import is_archived
 from .. import models
 from ..extensions import db
 
@@ -126,7 +124,7 @@ class MuseumView(MuseumExhibitionsMixin, MuseumTicketsMixin, MuseumHoursMixin, B
         "country": {"choices": COUNTRY_CHOICES, "default": "PT"},
         "has_lockers": {
             "label": "Lockers",
-            "choices": [("", "Unknown"), ("1", "Yes"), ("0", "No")],
+            "choices": [SelectChoice("", "Unknown"), SelectChoice("1", "Yes"), SelectChoice("0", "No")],
             "coerce": _coerce_lockers,
         },
     }
@@ -173,11 +171,6 @@ class ExhibitionForm(FlaskForm):
         return ok
 
 
-def _format_exhibition_status(view, context, model, name):
-    if model.is_permanent:
-        return "Permanent"
-    return "Ended" if is_archived(model, date.today()) else "Current"
-
 class RoleView(BaseView):
     column_searchable_list = ("name",)
     form_excluded_columns = ("users",)
@@ -190,6 +183,7 @@ def _short(field, length=80):
 
 
 class ExhibitionView(BaseView):
+    form_base_class = ExhibitionForm
     column_list = ("museum", "name", "name_en", "is_permanent", "start_date", "end_date",
                    "typical_duration_minutes", "image_url")
     column_labels = {"name_en": "English name"}
@@ -225,6 +219,7 @@ class ExhibitionView(BaseView):
         return form
 
     def on_model_change(self, form, model, is_created):
+        super().on_model_change(form, model, is_created)
         source = form.copy_tickets_from.data
         if source is not None and source is not model:
             if source.museum != model.museum:
@@ -339,20 +334,20 @@ admin = Admin(
     index_view=SecureIndexView(),
 )
 
-admin.add_view(UserView(models.User, db.session, category="Accounts"))
-admin.add_view(RoleView(models.Role, db.session, category="Accounts"))
+admin.add_view(UserView(models.User, db, category="Accounts"))
+admin.add_view(RoleView(models.Role, db, category="Accounts"))
 
-admin.add_view(MuseumView(models.Museum, db.session, category="Catalogue"))
-admin.add_view(ExhibitionView(models.Exhibition, db.session, category="Catalogue"))
-admin.add_view(MuseumPassView(models.MuseumPass, db.session, name="Passes", category="Catalogue"))
-admin.add_view(AudioguideView(models.Audioguide, db.session, category="Catalogue"))
-admin.add_view(GuidedVisitView(models.GuidedVisit, db.session, name="Guided visits", category="Catalogue"))
-admin.add_view(LanguageView(models.Language, db.session, category="Catalogue"))
-admin.add_view(PaymentMethodView(models.PaymentMethod, db.session, name="Payment methods", category="Catalogue"))
+admin.add_view(MuseumView(models.Museum, db, category="Catalogue"))
+admin.add_view(ExhibitionView(models.Exhibition, db, category="Catalogue"))
+admin.add_view(MuseumPassView(models.MuseumPass, db, name="Passes", category="Catalogue"))
+admin.add_view(AudioguideView(models.Audioguide, db, category="Catalogue"))
+admin.add_view(GuidedVisitView(models.GuidedVisit, db, name="Guided visits", category="Catalogue"))
+admin.add_view(LanguageView(models.Language, db, category="Catalogue"))
+admin.add_view(PaymentMethodView(models.PaymentMethod, db, name="Payment methods", category="Catalogue"))
 
-admin.add_view(MuseumReviewView(models.MuseumReview, db.session, name="Museum reviews", category="Community"))
-admin.add_view(ExhibitionReviewView(models.ExhibitionReview, db.session, name="Exhibition reviews", category="Community"))
-admin.add_view(MuseumVisitView(models.MuseumVisit, db.session, name="Museum visits", category="Community"))
-admin.add_view(ExhibitionVisitView(models.ExhibitionVisit, db.session, name="Exhibition visits", category="Community"))
-admin.add_view(MuseumWishlistView(models.MuseumWishlist, db.session, name="Museum wishlists", category="Community"))
-admin.add_view(ExhibitionWishlistView(models.ExhibitionWishlist, db.session, name="Exhibition wishlists", category="Community"))
+admin.add_view(MuseumReviewView(models.MuseumReview, db, name="Museum reviews", category="Community"))
+admin.add_view(ExhibitionReviewView(models.ExhibitionReview, db, name="Exhibition reviews", category="Community"))
+admin.add_view(MuseumVisitView(models.MuseumVisit, db, name="Museum visits", category="Community"))
+admin.add_view(ExhibitionVisitView(models.ExhibitionVisit, db, name="Exhibition visits", category="Community"))
+admin.add_view(MuseumWishlistView(models.MuseumWishlist, db, name="Museum wishlists", category="Community"))
+admin.add_view(ExhibitionWishlistView(models.ExhibitionWishlist, db, name="Exhibition wishlists", category="Community"))

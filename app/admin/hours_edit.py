@@ -20,7 +20,7 @@ admin sees a friendly message instead of an IntegrityError.
 """
 
 import re
-from calendar import month_name, monthrange
+from calendar import monthrange
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, time
@@ -31,14 +31,13 @@ from typing import Optional
 from ..models import OpeningHours
 from ..museums.exhibitions import exhibition_sort_key, is_archived
 from ..museums.holidays import MOVABLE_HOLIDAYS, holiday_order
-from ..museums.hours import WEEKDAYS, _fmt_hours, rule_text
-from ..museums.periods import period_of, period_sort_key, period_text
+from ..museums.hours import ORDINALS, WEEKDAYS, _fmt_hours, rule_text
+from ..museums.periods import FULL_MONTHS, period_of, period_sort_key, period_text
 
 
 # --- Labels for the form ----------------------------------------------------
 
-ORDINALS = {1: "First", 2: "Second", 3: "Third", 4: "Fourth", 5: "Fifth", -1: "Last"}
-MONTHS_FULL = list(month_name)[1:]
+MONTHS_FULL = FULL_MONTHS
 
 # Shortcut buttons under "Which dates?": (label, month, day). Easter Sunday has
 # its own button too (it is a movable holiday, not a month and day).

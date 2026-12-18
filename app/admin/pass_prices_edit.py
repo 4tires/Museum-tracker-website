@@ -209,7 +209,7 @@ def expand_rows(durations_text, currency, rows, pass_id, existing) -> Expansion:
             result.errors.extend(errors)
             continue
 
-        for (value, unit), price in zip(durations, values):
+        for (value, unit), price in zip(durations, values, strict=True):
             row = PassPrice(
                 pass_id=pass_id, label=r.label, duration_value=value, duration_unit=unit,
                 price=price, currency=currency, notes=r.notes or None,
@@ -267,8 +267,10 @@ def bulk_update(rows, form):
     if percent_text:
         try:
             percent = Decimal(percent_text.replace(",", "."))
+            if not percent.is_finite() or percent <= -100:
+                raise InvalidOperation
         except InvalidOperation:
-            errors.append(f"Percentage: '{percent_text}' is not a number")
+            errors.append(f"Percentage: '{percent_text}' must be a number above -100")
     if fixed_text and percent_text:
         errors.append("Use either a new price or a percentage, not both")
     if not errors and fixed is None and percent is None and not notes:

@@ -8,6 +8,7 @@ site already uses, and can type another one if it isn't listed.
 import unicodedata
 
 from wtforms import SelectField, StringField
+from wtforms.fields import SelectChoice
 from wtforms.validators import Length
 
 from .extensions import db
@@ -54,7 +55,8 @@ class MunicipalityFields:
                 self.resident_municipality.data = OTHER
                 self.municipality_other.data = current
         self.resident_municipality.choices = [
-            ("", "Choose…"), *((n, n) for n in names), (OTHER, "Other (not listed)")]
+            SelectChoice("", "Choose…"), *(SelectChoice(n, n) for n in names),
+            SelectChoice(OTHER, "Other (not listed)")]
 
     def validate_municipality(self) -> bool:
         field = self.resident_municipality

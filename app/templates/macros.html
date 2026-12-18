@@ -93,6 +93,22 @@
 {% endmacro %}
 
 
+{# Previous / next and the page number, for a museums.inputs.Page. Keeps the other
+   query arguments (filters, sort). `param` is the argument that holds the page. #}
+{% macro pager(page, param="page", anchor="") %}
+  {% if page.has_pages %}
+    <nav class="pager" aria-label="Pages">
+      {% if page.number > 1 %}
+        <a rel="prev" href="{{ page_url(page.number - 1, param, anchor) }}">← Previous</a>
+      {% endif %}
+      <span class="muted">Page {{ page.number }} of {{ page.pages }}</span>
+      {% if page.number < page.pages %}
+        <a rel="next" href="{{ page_url(page.number + 1, param, anchor) }}">Next →</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% endmacro %}
+
 {# The English name of a museum or exhibition, on its own line under the
    original. Renders nothing when there is none or it says the same. #}
 {% macro name_en(item) -%}

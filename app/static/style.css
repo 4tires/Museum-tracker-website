@@ -409,3 +409,20 @@ body {
 .rating-average strong { font-size: 1.3rem; }
 .review { border-top: 1px solid #eee; padding: 0.6rem 0; }
 .review p { margin: 0.2rem 0; }
+
+
+/* Rating picker (1-10): radio inputs drawn as buttons. */
+.rating-picker { border: 0; padding: 0; margin: 0.75rem 0; }
+.rating-picker legend { font-weight: 600; font-size: 0.9rem; padding: 0; margin-bottom: 0.3rem; }
+.rating-options { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.rating-option span:first-of-type {
+  display: inline-block; min-width: 2.1rem; padding: 0.3rem 0.4rem; text-align: center;
+  border: 1px solid #bbb; border-radius: 0.4rem; cursor: pointer; background: #fff; user-select: none;
+}
+.rating-option:hover span:first-of-type { border-color: #555; }
+.rating-option input:checked + span { background: #1d4ed8; border-color: #1d4ed8; color: #fff; font-weight: 600; }
+.rating-option input:focus-visible + span { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+.rating-none input:checked + span { background: #eee; border-color: #888; color: #333; font-weight: 400; }
+
+/* Previous / next under a long list. */
+.pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin: 1.25rem 0; }

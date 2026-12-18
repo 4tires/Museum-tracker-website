@@ -1,5 +1,6 @@
 {# Reviews by users with a public page, and the average of their ratings. #}
-{% macro reviews_section(reviews) %}
+{% from "macros.html" import pager %}
+{% macro reviews_section(reviews, page) %}
 <section class="reviews" id="reviews">
   <h2>Reviews</h2>
   {% if reviews.ratings %}
@@ -8,7 +9,7 @@
       <span class="muted">· {{ reviews.ratings }} rating{{ 's' if reviews.ratings != 1 }}</span>
     </p>
   {% endif %}
-  {% for review, user in reviews.others %}
+  {% for review, user in page.items %}
     <article class="review">
       <p class="review-by">
         <a href="{{ url_for('users.public_profile', username=user.username) }}">{{ user.username }}</a>
@@ -20,5 +21,6 @@
   {% else %}
     <p class="muted">{{ 'No reviews from other people yet.' if reviews.ratings else 'No public reviews yet.' }}</p>
   {% endfor %}
+  {{ pager(page, "rpage", "reviews") }}
 </section>
 {% endmacro %}

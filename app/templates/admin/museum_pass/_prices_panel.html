@@ -110,7 +110,7 @@
     </div>
   </div>
 
-  <div id="prices-rows">
+  <div id="prices-rows" data-row-count="{{ prices_rows|length }}">
     {% for r in prices_rows %}{{ audience_block(loop.index0, r) }}{% endfor %}
   </div>
   <button type="button" class="btn btn-secondary mb-3" onclick="addRow()">+ Add another audience</button>
@@ -123,23 +123,4 @@
 
 <div id="blank-row-template" style="display: none;">{{ audience_block("__i__", prices_blank) }}</div>
 
-<script>
-let rowIndex = {{ prices_rows|length }};
-
-function addRow() {
-  const html = document.getElementById('blank-row-template').innerHTML.replace(/__i__/g, rowIndex++);
-  document.getElementById('prices-rows').insertAdjacentHTML('beforeend', html);
-}
-
-function sendPrices(action) {
-  const form = document.getElementById('prices-form');
-  const data = new FormData(form);
-  data.append('action', action);
-  fetch(form.dataset.url, { method: 'POST', body: data })
-    .then(r => r.json())
-    .then(d => {
-      if (d.saved) { location.reload(); }
-      else { document.getElementById('prices-preview').innerHTML = d.html; }
-    });
-}
-</script>
+<script src="{{ url_for('static', filename='admin/prices_panel.js') }}"></script>

@@ -10,9 +10,10 @@ from flask import flash, jsonify, redirect, render_template, request
 from flask_admin import expose
 from werkzeug.exceptions import abort
 
+from ..extensions import db
 from ..models import Museum
 from .hours_edit import (
-    RuleInput, bulk_update, expand_rules, hours_context, parse_rules,
+    bulk_update, expand_rules, hours_context, parse_rules,
 )
 
 
@@ -27,7 +28,7 @@ class MuseumHoursMixin:
     def hours_view(self, museum_id):
         if not self.can_edit:
             abort(403)
-        museum = self.session.get(Museum, museum_id) or abort(404)
+        museum = db.session.get(Museum, museum_id) or abort(404)
         back = self.get_url(".edit_view", id=museum.id, url=request.form.get("return_url") or None)
         action = request.form.get("action")
 
@@ -38,8 +39,8 @@ class MuseumHoursMixin:
             saved = False
             if action == "save":
                 if expansion.can_save:
-                    self.session.add_all(expansion.to_add)
-                    self.session.commit()
+                    db.session.add_all(expansion.to_add)
+                    db.session.commit()
                     flash(f"Added {len(expansion.to_add)} opening-hours rows.")
                     saved = True
                 elif not expansion.errors:
@@ -54,8 +55,8 @@ class MuseumHoursMixin:
             flash("Select at least one row first.")
         elif action == "delete":
             for h in selected:
-                self.session.delete(h)
-            self.session.commit()
+                db.session.delete(h)
+            db.session.commit()
             flash(f"Deleted {len(selected)} rows.")
         elif action == "bulk_update":
             count, errors = bulk_update(selected, request.form, museum.exhibitions)
@@ -63,6 +64,6 @@ class MuseumHoursMixin:
                 for e in errors:
                     flash(e)
             else:
-                self.session.commit()
+                db.session.commit()
                 flash(f"Updated {count} rows.")
         return redirect(back)

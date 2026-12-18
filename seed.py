@@ -12,7 +12,7 @@ The included CSV rows are illustrative development fixtures, not authoritative m
 import sys
 import csv
 from pathlib import Path
-from datetime import date, time, datetime
+from datetime import time, datetime
 from decimal import Decimal
 
 import uuid

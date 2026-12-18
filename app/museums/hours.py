@@ -104,7 +104,9 @@ def _fmt_hours(h) -> tuple[str, str]:
     # Always returns (hours, last_entry), so callers can unpack it safely.
     if h.is_closed:
         return "Closed", ""
-    hours = f"{h.start_time:%H:%M}–{h.end_time:%H:%M}"
+    # A time is None only for a row the admin is previewing with a typo in it.
+    start, end = (f"{t:%H:%M}" if t else "?" for t in (h.start_time, h.end_time))
+    hours = f"{start}–{end}"
     last_entry = f"{h.last_entry:%H:%M}" if h.last_entry else ""
     return hours, last_entry
 

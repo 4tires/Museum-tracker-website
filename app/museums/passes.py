@@ -27,7 +27,7 @@ from typing import NamedTuple, Optional
 
 from ..countries import country_name
 from .tickets import (
-    UNIT_HOURS, Schedule, _age_phrase, _duration_text, _money, _residency, build_tickets,
+    UNIT_HOURS, Schedule, _age_phrase, _duration_text, _enum_value, _money, _residency, build_tickets,
 )
 
 
@@ -68,10 +68,6 @@ class PassMuseum:
 
 
 # --- Prices ----------------------------------------------------------------
-
-def _enum_value(x):
-    return getattr(x, "value", x)
-
 
 def _conditions_text(p) -> str:
     """'Ages 5–12', 'Student', 'Municipality residents' ... or '' (nothing special)."""
@@ -320,7 +316,7 @@ def _compare_lines(schedules, pass_name: str) -> list[CompareLine]:
         rows = [(r, "") for r in s.rows if r.audience == pass_name]
         rows += [(r, r.when) for r in s.rule_rows if r.who == pass_name]
         for row, when in rows:
-            for column, cell in zip(s.columns, row.cells):
+            for column, cell in zip(s.columns, row.cells, strict=True):
                 for entry in cell or []:
                     parts = [
                         column.title if len(s.columns) > 1 else "",

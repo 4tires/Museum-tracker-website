@@ -14,6 +14,9 @@ from datetime import date
 from typing import Optional
 
 from app.extensions import db
+from sqlalchemy.exc import IntegrityError
+
+from .inputs import whole
 from app.models import (
     ExhibitionReview, ExhibitionVisit, ExhibitionWishlist,
     MuseumReview, MuseumVisit, MuseumWishlist,
@@ -86,7 +89,7 @@ def save(kind: Kind, user_id: int, subject_id: int, form, today: date) -> tuple[
 
     rating = None
     if raw_rating:
-        if not raw_rating.isdigit() or not 1 <= int(raw_rating) <= 10:
+        if whole(raw_rating) is None or not 1 <= whole(raw_rating) <= 10:
             return False, "The rating must be a whole number from 1 to 10."
         rating = int(raw_rating)
 
@@ -95,7 +98,7 @@ def save(kind: Kind, user_id: int, subject_id: int, form, today: date) -> tuple[
 
     duration = None
     if raw_duration and kind.has_duration:
-        if not raw_duration.isdigit() or not 1 <= int(raw_duration) <= MAX_DURATION_MINUTES:
+        if whole(raw_duration) is None or not 1 <= whole(raw_duration) <= MAX_DURATION_MINUTES:
             return False, "The time spent must be a number of minutes, up to 24 hours."
         if visit_date is None:
             return False, "Add the visit date to record how long you spent."
@@ -133,7 +136,12 @@ def save(kind: Kind, user_id: int, subject_id: int, form, today: date) -> tuple[
             review.rating, review.review = rating, text or None
         saved.append("review")
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # A double click or a second tab saved the same visit or review first.
+        db.session.rollback()
+        return False, "That was already saved. Reload the page to see it."
     return True, "Saved: " + " and ".join(saved) + "."
 
 
@@ -166,4 +174,7 @@ def set_wished(kind: Kind, user_id: int, subject_id: int, wished: bool) -> None:
         db.session.add(kind.wishlist(user_id=user_id, **{kind.column: subject_id}))
     elif not wished and row is not None:
         db.session.delete(row)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:           # added twice at the same moment: it is there, which is what was asked
+        db.session.rollback()

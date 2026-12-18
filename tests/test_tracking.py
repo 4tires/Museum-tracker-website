@@ -61,7 +61,7 @@ TODAY = date.today().isoformat()
 
 def test_visit_and_review_from_one_form(app, world):
     r = client_for(app, "ana").post("/museums/1/log", data={"visit_date": TODAY, "rating": "8", "review": "Lovely"})
-    assert r.status_code == 302 and r.location.endswith("/museums/1#your-activity")
+    assert r.status_code == 302 and r.location.endswith("/museums/m1#your-activity")
     [visit], [review] = rows(app, MuseumVisit), rows(app, MuseumReview)
     assert str(visit.visit_date) == TODAY and (review.rating, review.review) == (8, "Lovely")
 

@@ -3,6 +3,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, backref, Session
 from flask_security import UserMixin, RoleMixin
 
 from .extensions import db
+from .slugs import MAX_SLUG, make_slug
 
 from datetime import datetime, date, timezone, time
 from decimal import Decimal
@@ -112,7 +113,10 @@ class Museum(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     name_en: Mapped[Optional[str]] = mapped_column(String(200))   # shown under the name; empty = none
-    # slug: Mapped[str] = mapped_column(String(220))
+    # The address of the museum's page, made once when it is created (see slugs.py and
+    # _give_new_museums_a_slug below). Optional in the table only because SQLite can't
+    # add a NOT NULL column in place; the listener below always fills it.
+    slug: Mapped[Optional[str]] = mapped_column(String(MAX_SLUG))
     country: Mapped[str] = mapped_column(String(2))        # "PT" (see countries.py)
     city: Mapped[str] = mapped_column(String(50))
     description: Mapped[Optional[str]] = mapped_column(Text)
@@ -139,6 +143,7 @@ class Museum(db.Model):
     # Constraints
     __table_args__ = (
         UniqueConstraint("name", "city", name="uq_museum"),
+        Index("ix_museum_slug", "slug", unique=True),
         CheckConstraint(
             "(latitude IS NULL AND longitude IS NULL) "
             "OR (latitude IS NOT NULL AND longitude IS NOT NULL "
@@ -699,6 +704,18 @@ opening_hours_exhibition = Table(
     Column("opening_hours_id", ForeignKey("opening_hours.id", ondelete="CASCADE"), primary_key=True),
     Column("exhibition_id", ForeignKey("exhibition.id", ondelete="CASCADE"), primary_key=True),
 )
+
+
+@event.listens_for(Session, "before_flush")
+def _give_new_museums_a_slug(session, flush_context, instances):
+    new = [o for o in session.new if isinstance(o, Museum) and not o.slug]
+    if not new:
+        return
+    with session.no_autoflush:
+        taken = set(session.scalars(db.select(Museum.slug).where(Museum.slug.is_not(None))))
+    for museum in new:
+        museum.slug = make_slug(museum.name, museum.city, taken)
+        taken.add(museum.slug)
 
 
 @event.listens_for(Session, "before_flush")

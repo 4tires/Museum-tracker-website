@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import name_en %}
+{% from "macros.html" import name_en, pager %}
 
 {% block title %}Museum Tracker · Museums{% endblock %}
 
@@ -48,11 +48,11 @@
     {% if not view.rows %}
       <p class="muted">No museums match these filters.</p>
     {% else %}
-      {% if view.rows | length != view.total %}
-        <p class="muted">Showing {{ view.rows | length }} of {{ view.total }}.</p>
+      {% if view.rows | length != view.total or page.has_pages %}
+        <p class="muted">Showing {{ page.first }}–{{ page.last }} of {{ view.rows | length }}{% if view.rows | length != view.total %} (filtered from {{ view.total }}){% endif %}.</p>
       {% endif %}
       <ul class="museum-list">
-        {% for row in view.rows %}
+        {% for row in page.items %}
           {% set m = row.museum %}
           <li>
             {% if m.image_url %}
@@ -74,6 +74,7 @@
           </li>
         {% endfor %}
       </ul>
+      {{ pager(page) }}
     {% endif %}
   {% endif %}
 {% endblock %}

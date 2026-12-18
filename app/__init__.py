@@ -33,6 +33,7 @@ def create_app(config_class=Config):
     # Import models so Flask-Migrate can see them.
     from . import models  # noqa: F401
     from .museums import bp as museums_bp
+    from .museums.converters import MuseumConverter
     from .users import bp as users_bp
     from .admin import admin
     from flask_security import SQLAlchemyUserDatastore
@@ -42,6 +43,7 @@ def create_app(config_class=Config):
     security.init_app(app, user_datastore, register_form=ExtendedRegisterForm)
     admin.init_app(app)
 
+    app.url_map.converters["museum"] = MuseumConverter
     app.register_blueprint(museums_bp)
     app.register_blueprint(users_bp)
 

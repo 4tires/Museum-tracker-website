@@ -1,7 +1,7 @@
 from datetime import date
 
 from flask import request
-from flask_security import RegisterForm
+from flask_security import RegisterFormV2
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, DateField, SelectField, StringField, SubmitField
 from wtforms.validators import DataRequired, Length, ValidationError
@@ -25,7 +25,7 @@ class PersonFields(MunicipalityFields):
     resident_country = SelectField("Country of residence", choices=COUNTRY_NAME_CHOICES, default="PT")
 
 
-class ExtendedRegisterForm(PersonFields, RegisterForm):
+class ExtendedRegisterForm(PersonFields, RegisterFormV2):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fill_municipalities(submitted=request.method == "POST")

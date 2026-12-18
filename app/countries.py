@@ -9,6 +9,7 @@ Visitors always see the country's name, never the code: pages use the
 """
 
 import pycountry
+from wtforms.fields import SelectChoice
 
 # Update when a country joins or leaves.
 EU_MEMBERS = frozenset({
@@ -27,15 +28,19 @@ def country_name(code: str) -> str:
 
 # (code, label) for the admin select fields: the code, with the name so the right
 # one can be found in the list.
-COUNTRY_CHOICES = sorted(
-    (c.alpha_2, f"{c.alpha_2} · {country_name(c.alpha_2)}") for c in pycountry.countries
-)
+COUNTRY_CHOICES = [
+    SelectChoice(code, label)
+    for code, label in sorted((c.alpha_2, f"{c.alpha_2} · {country_name(c.alpha_2)}") for c in pycountry.countries)
+]
 
 # (code, name) for the fields visitors see, in name order.
-COUNTRY_NAME_CHOICES = sorted(
-    ((c.alpha_2, country_name(c.alpha_2)) for c in pycountry.countries),
-    key=lambda choice: choice[1],
-)
+COUNTRY_NAME_CHOICES = [
+    SelectChoice(code, name)
+    for code, name in sorted(
+        ((c.alpha_2, country_name(c.alpha_2)) for c in pycountry.countries),
+        key=lambda choice: choice[1],
+    )
+]
 
 
 def lives_in(required: str, resident: str) -> bool:

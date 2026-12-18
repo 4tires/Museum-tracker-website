@@ -60,6 +60,7 @@ from typing import Optional
 from ..countries import lives_in
 from ..municipalities import place_key
 from .exhibitions import exhibition_sort_key, set_title
+from .inputs import whole
 from .holidays import public_holiday_name
 from .hours import DayOpening, opening_on, rule_text
 from .passes import _duration_key
@@ -162,9 +163,10 @@ def _date(raw) -> Optional[date]:
 
 
 def _percent(raw) -> Optional[int]:
-    if not (raw or "").isdigit():
+    value = whole(raw)
+    if value is None:
         return None
-    return min(max(int(raw), MIN_PERCENT), MAX_PERCENT)
+    return min(max(value, MIN_PERCENT), MAX_PERCENT)
 
 
 def _time_of_day(raw) -> Optional[int]:
@@ -199,40 +201,40 @@ def parse_trip(args, today: date) -> TripInput:
     trip = TripInput(start, end, message=message)
 
     for raw in args.getlist("m"):
-        if raw.isdigit() and int(raw) not in trip.museum_ids:
-            trip.museum_ids.append(int(raw))
+        if whole(raw) is not None and whole(raw) not in trip.museum_ids:
+            trip.museum_ids.append(whole(raw))
     del trip.museum_ids[MAX_MUSEUMS:]
 
     for mid in trip.museum_ids:
         if args.get(f"exs_{mid}") == "1":
-            trip.chosen[mid] = [int(x) for x in args.getlist(f"ex_{mid}") if x.isdigit()]
+            trip.chosen[mid] = [whole(x) for x in args.getlist(f"ex_{mid}") if whole(x) is not None]
         day = _date(args.get(f"day_{mid}"))
         if day and start <= day <= end:
             trip.days[mid] = day
-        pick = args.get(f"pick_{mid}") or ""
-        if pick.isdigit():
-            trip.picks[mid] = int(pick)
+        pick = whole(args.get(f"pick_{mid}"))
+        if pick is not None:
+            trip.picks[mid] = pick
         if args.get(f"mode_{mid}") in MODES:
             trip.modes[mid] = args[f"mode_{mid}"]
         percent = _percent(args.get(f"pct_{mid}"))
         if percent:
             trip.percents[mid] = percent
-        duration = args.get(f"dur_{mid}") or ""
-        if duration.isdigit() and int(duration):
-            trip.durations[mid] = min(max(int(duration), MIN_MINUTES), MAX_MINUTES)
+        duration = whole(args.get(f"dur_{mid}"))
+        if duration:
+            trip.durations[mid] = min(max(duration, MIN_MINUTES), MAX_MINUTES)
         entry = _time_of_day(args.get(f"in_{mid}"))
         if entry is not None:
             trip.entries[mid] = entry
 
     for key in args:
         found = re.fullmatch(r"travel_(\d+)_(\d+)", key)
-        minutes = args.get(key) or ""
-        if found and minutes.isdigit():
+        minutes = whole(args.get(key))
+        if found and minutes is not None:
             a, b = int(found[1]), int(found[2])
             # Any value sent is the user's, 5 included: the page leaves out the
             # times it filled in itself (data-auto-travel, see trip.js).
             if a in trip.museum_ids and b in trip.museum_ids:
-                trip.travels[travel_pair(a, b)] = min(int(minutes), MAX_TRAVEL_MINUTES)
+                trip.travels[travel_pair(a, b)] = min(minutes, MAX_TRAVEL_MINUTES)
 
     if args.get("mode") in MODES:
         trip.mode = args["mode"]
@@ -253,7 +255,9 @@ def parse_trip(args, today: date) -> TripInput:
         for i, raw in enumerate(starts):
             start_at = _time_of_day(raw)
             length = lengths[i] if i < len(lengths) else ""
-            minutes = int(length) if length.isdigit() else BREAK_MINUTES
+            minutes = whole(length)
+            if minutes is None:
+                minutes = BREAK_MINUTES
             found_breaks.append(Break(
                 BREAK_AT if start_at is None else start_at,
                 min(max(minutes, MIN_BREAK_MINUTES), MAX_BREAK_MINUTES),
@@ -263,10 +267,12 @@ def parse_trip(args, today: date) -> TripInput:
             trip.breaks[d] = sorted(found_breaks)
 
     parts = (args.get("try") or "").split(":")
-    if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
-        trip.try_pass = (int(parts[0]), int(parts[1]), parts[2])
+    if len(parts) == 3 and whole(parts[0]) is not None and whole(parts[1]) is not None:
+        trip.try_pass = (whole(parts[0]), whole(parts[1]), parts[2])
         try:
-            trip.try_start = datetime.fromisoformat((args.get("trystart") or "").strip())
+            # Naive on purpose: opening hours and windows are local clock times,
+            # and comparing an aware with a naive datetime raises TypeError.
+            trip.try_start = datetime.fromisoformat((args.get("trystart") or "").strip()).replace(tzinfo=None)
         except ValueError:
             pass
         if trip.try_start and not (1900 <= trip.try_start.year <= 2200):
@@ -328,7 +334,7 @@ def apply_action(trip: TripInput, action: str) -> bool:
         return True
     verb, _, raw = action.partition(":")
     if verb == "order":
-        ids = [int(x) for x in raw.partition(":")[2].split(",") if x.isdigit()]
+        ids = [whole(x) for x in raw.partition(":")[2].split(",") if whole(x) is not None]
         if len(set(ids)) != len(ids) or not set(ids) <= set(trip.museum_ids):
             return False
         trip.museum_ids = _reordered(trip.museum_ids, ids)
@@ -337,10 +343,10 @@ def apply_action(trip: TripInput, action: str) -> bool:
         raw_id, _, rest = raw.partition(":")
         raw_day, _, where = rest.partition(":")
         d = _date(raw_day)
-        if (not raw_id.isdigit() or int(raw_id) not in trip.museum_ids
+        if (whole(raw_id) is None or whole(raw_id) not in trip.museum_ids
                 or d is None or not trip.start <= d <= trip.end or where not in ("first", "last")):
             return False
-        mid = int(raw_id)
+        mid = whole(raw_id)
         # A day shows its museums in list order, so the ends of the list are
         # also the ends of the day.
         trip.museum_ids.remove(mid)
@@ -360,7 +366,7 @@ def apply_action(trip: TripInput, action: str) -> bool:
             # Lunch first; further ones start an hour after the last one ends.
             start_at = min(breaks[-1].end + 60, 23 * 60) if breaks else BREAK_AT
             breaks = sorted(breaks + [Break(start_at, BREAK_MINUTES, "Break" if breaks else "Lunch")])
-        elif verb == "unbreak" and position.isdigit() and int(position) < len(breaks):
+        elif verb == "unbreak" and whole(position) is not None and whole(position) < len(breaks):
             del breaks[int(position)]
         if breaks:
             trip.breaks[d] = breaks
@@ -368,14 +374,14 @@ def apply_action(trip: TripInput, action: str) -> bool:
             trip.breaks.pop(d, None)
         return True
     raw, _, raw_other = raw.partition(":")
-    if verb not in ("add", "remove", "up", "down") or not raw.isdigit():
+    if verb not in ("add", "remove", "up", "down") or whole(raw) is None:
         return False
-    mid = int(raw)
+    mid = whole(raw)
     if verb == "add":
         if mid not in trip.museum_ids and len(trip.museum_ids) < MAX_MUSEUMS:
             trip.museum_ids.append(mid)
     elif verb in ("up", "down") and mid in trip.museum_ids:
-        other = int(raw_other) if raw_other.isdigit() else None
+        other = whole(raw_other)
         if other in trip.museum_ids:
             here, there = trip.museum_ids.index(mid), trip.museum_ids.index(other)
             trip.museum_ids[here], trip.museum_ids[there] = other, mid
@@ -1017,10 +1023,10 @@ def _place_day(visits: list, trip: TripInput, tr: Traveller) -> bool:
             if slot.entry < earliest and any(earliest <= latest for _, _, latest in r.periods):
                 slot = fit(r.periods, earliest, r.wanted_minutes)
             _place(r, slot)
-        late = [(before, r) for before, r in zip(visits, visits[1:])
+        late = [(before, r) for before, r in zip(visits, visits[1:], strict=False)
                 if r.entry < before.exit + _travel(trip, before.museum.id, r.museum.id)]
         # Arrivals after a break that leave no time to travel from the visit before.
-        rushed = [(before, r, b) for before, r in zip(visits, visits[1:]) for b in breaks
+        rushed = [(before, r, b) for before, r in zip(visits, visits[1:], strict=False) for b in breaks
                   if before.exit < b.end <= r.entry < b.end + _travel(trip, before.museum.id, r.museum.id)]
         overlaps = [(r, b) for r in visits for b in breaks if r.entry < b.end and r.exit > b.start]
         fits = (not late and not any(r.time_notes for r in visits if r.museum.id not in trip.entries)
@@ -1053,7 +1059,7 @@ def _schedule(trip: TripInput, tr: Traveller, results: list, medians: dict) -> N
 
     # The museums with the fewest equally good days are placed first.
     for r in sorted((r for r in results if not r.day_picked), key=lambda r: len(r.equal_days)):
-        def apart(d):
+        def apart(d, r=r):
             return not any(_far_apart(trip, r.museum, o.museum) for o in by_day.get(d, []))
 
         candidates = [d for d in r.equal_days if apart(d)]
@@ -1089,7 +1095,7 @@ def _order_score(visits: list, trip: TripInput, tr: Traveller, ids: list[int]) -
     trial.sort(key=lambda r: ids.index(r.museum.id))
     problems = sum(len(r.time_notes) for r in trial)
     problems += sum(bool(_far_apart(trip, a.museum, b.museum) or _too_far_to_walk(trip, a.museum, b.museum))
-                    for a, b in zip(trial, trial[1:]))
+                    for a, b in zip(trial, trial[1:], strict=False))
     lost = sum(max(0, r.wanted_minutes - (r.exit - r.entry)) for r in trial)
     cost, unpriced = Decimal(0), 0
     for r in trial:

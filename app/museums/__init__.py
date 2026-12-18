@@ -4,6 +4,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_security import auth_required, current_user
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from werkzeug.datastructures import MultiDict
 
@@ -14,6 +15,7 @@ from app.models import (
     SavedTrip,
 )
 from .exhibitions import split_exhibitions, is_archived
+from .inputs import paginate, whole
 from .hours import build_museum_hours, build_opening_hours
 from .periods import age_on
 from . import tracking
@@ -35,6 +37,11 @@ from .visitor_info import build_audioguides, build_guided_visits, duration_text
 
 bp = Blueprint("museums", __name__)
 
+MAX_SAVED_TRIPS = 50
+MUSEUMS_PER_PAGE = 24
+REVIEWS_PER_PAGE = 10
+PASSES_PER_PAGE = 20
+
 @bp.route("/")
 @bp.route("/museums")
 def museums():
@@ -52,7 +59,8 @@ def museums():
         open_today=request.args.get("open") == "1",
         sort=request.args.get("sort", "name"),
     )
-    return render_template("museums/museum_list.html", view=view, sorts=MUSEUM_SORTS)
+    page = paginate(view.rows, request.args.get("page"), MUSEUMS_PER_PAGE)
+    return render_template("museums/museum_list.html", view=view, page=page, sorts=MUSEUM_SORTS)
 
 
 @bp.route("/passes")
@@ -85,15 +93,16 @@ def passes():
         place=request.args.get("place", ""),
         sort=request.args.get("sort", "name"),
     )
-    return render_template("museums/museum_pass_list.html", view=view, sorts=SORTS, max_compare=MAX_COMPARE)
+    page = paginate(view.rows, request.args.get("page"), PASSES_PER_PAGE)
+    return render_template("museums/museum_pass_list.html", view=view, page=page, sorts=SORTS, max_compare=MAX_COMPARE)
 
 
 @bp.route("/passes/compare")
 def pass_compare():
     ids = []
     for raw in request.args.getlist("ids"):
-        if raw.isdigit() and int(raw) not in ids:
-            ids.append(int(raw))
+        if whole(raw) is not None and whole(raw) not in ids:
+            ids.append(whole(raw))
     ids = ids[:MAX_COMPARE]
 
     chosen = db.session.execute(
@@ -118,8 +127,6 @@ def pass_compare():
     return render_template("museums/museum_pass_compare.html", comparison=comparison, max_compare=MAX_COMPARE)
 
 
-# TODO: museum detail page, e.g. /museums/<slug>
-
 def _load_museum(museum_id):
     # Load what the page needs up front, so each ticket doesn't trigger its own
     # queries for its exhibitions and pass.
@@ -142,10 +149,11 @@ def _load_museum(museum_id):
     )
 
 
-@bp.route("/museums/<int:museum_id>")
+@bp.route("/museums/<museum:museum_id>")
 def museum(museum_id):
     museum = _load_museum(museum_id)
     today = date.today()
+    reviews = reviews_of(tracking.MUSEUM, museum.id, _viewer_id())
     hours = build_museum_hours(museum.opening_hours, museum.exhibitions, today)
     exhibitions = split_exhibitions(museum.exhibitions, today)
     tickets = build_tickets(museum.tickets, museum.exhibitions, today)
@@ -155,7 +163,8 @@ def museum(museum_id):
         "museums/museum.html",
         museum=museum,
         activity=_activity(tracking.MUSEUM, museum.id),
-        reviews=reviews_of(tracking.MUSEUM, museum.id, _viewer_id()),
+        reviews=reviews,
+        reviews_page=paginate(reviews.others, request.args.get("rpage"), REVIEWS_PER_PAGE),
         status=open_status(museum, datetime.now(timezone.utc)),
         hours=hours,
         exhibitions=exhibitions,
@@ -165,7 +174,7 @@ def museum(museum_id):
     )
 
 
-@bp.route("/museums/<int:museum_id>/archive")
+@bp.route("/museums/<museum:museum_id>/archive")
 def museum_archive(museum_id):
     museum = _load_museum(museum_id)
     exhibitions = split_exhibitions(museum.exhibitions, date.today())
@@ -181,6 +190,7 @@ def exhibition(exhibition_id):
         db.select(GuidedVisit).where(GuidedVisit.exhibition_id == exhibition.id)
     ).scalars().all()
     archived = is_archived(exhibition, today)
+    reviews = reviews_of(tracking.EXHIBITION, exhibition.id, _viewer_id())
     # This space's own hours (rows linked to it). Empty = it follows the museum's hours.
     hours = build_opening_hours(exhibition.opening_hours)
     return render_template(
@@ -189,7 +199,8 @@ def exhibition(exhibition_id):
         museum=exhibition.museum,
         archived=archived,
         activity=_activity(tracking.EXHIBITION, exhibition.id),
-        reviews=reviews_of(tracking.EXHIBITION, exhibition.id, _viewer_id()),
+        reviews=reviews,
+        reviews_page=paginate(reviews.others, request.args.get("rpage"), REVIEWS_PER_PAGE),
         hours=hours,
         duration=(
             duration_text(exhibition.typical_duration_minutes)
@@ -354,6 +365,10 @@ def save_trip():
     name = request.form.get("name", "").strip()[:80]
     if not name or not plan.museum_ids:
         flash("Give the trip a name and add at least one museum.")
+    elif db.session.scalar(
+            db.select(db.func.count()).select_from(SavedTrip).where(SavedTrip.user_id == current_user.id)
+    ) >= MAX_SAVED_TRIPS:
+        flash(f"You can keep up to {MAX_SAVED_TRIPS} saved trips. Delete one in My trips to save another.")
     else:
         taken = db.session.execute(
             db.select(SavedTrip.id).where(SavedTrip.user_id == current_user.id, SavedTrip.name == name)
@@ -363,8 +378,13 @@ def save_trip():
         else:
             db.session.add(SavedTrip(user_id=current_user.id, name=name,
                                      query=urlencode(serialize_trip(plan), doseq=True)))
-            db.session.commit()
-            flash(f"Saved “{name}”.")
+            try:
+                db.session.commit()
+            except IntegrityError:           # the same name saved twice at the same moment
+                db.session.rollback()
+                flash(f"You already have a trip called “{name}”.")
+            else:
+                flash(f"Saved “{name}”.")
     return redirect(url_for("museums.trip", **serialize_trip(plan)))
 
 
@@ -426,6 +446,16 @@ def _today():
     return {"today_iso": date.today().isoformat()}
 
 
+@bp.app_template_global()
+def page_url(number, param="page", anchor=""):
+    """This same page, with ?<param>=<number> and every other query value kept.
+    A template global (not a context value) so imported macros can call it too."""
+    args = request.args.to_dict(flat=False)
+    args[param] = [number]
+    values = {**(request.view_args or {}), **args}
+    return url_for(request.endpoint, _anchor=anchor or None, **values)
+
+
 def _viewer_id():
     return current_user.id if current_user.is_authenticated else None
 
@@ -466,7 +496,8 @@ def _add_tracking_routes(kind, prefix, model):
             flash("Added to your wishlist." if wished else "Removed from your wishlist.")
         return back(subject_id)
 
-    base = f"/{prefix}/<int:subject_id>"
+    converter = "museum" if kind is tracking.MUSEUM else "int"
+    base = f"/{prefix}/<{converter}:subject_id>"
     for path, name, view in ((f"{base}/log", "log", log),
                              (f"{base}/visits/<int:visit_id>/delete", "delete_visit", delete_visit),
                              (f"{base}/review/delete", "delete_review", delete_review),

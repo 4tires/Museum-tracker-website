@@ -4,6 +4,7 @@ from flask import flash, jsonify, render_template, request
 from flask_admin import expose
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import abort
+from ..extensions import db
 from .. import models
 from .tickets_edit import (
 EXHIBITION_MODES, change_exhibitions, plan_bulk_copy, plan_bulk_edit, plan_price_change,
@@ -18,7 +19,7 @@ class MuseumTicketsMixin:
         return super().render(template, **kwargs)
 
     def _passes(self):
-        return self.session.query(models.MuseumPass).order_by(models.MuseumPass.name).all()
+        return db.session.query(models.MuseumPass).order_by(models.MuseumPass.name).all()
 
     @staticmethod
     def _reply(saved=False, **context):
@@ -29,7 +30,7 @@ class MuseumTicketsMixin:
     def tickets_view(self, museum_id):
         if not self.can_edit:
             abort(403)
-        museum = self.session.get(models.Museum, museum_id) or abort(404)
+        museum = db.session.get(models.Museum, museum_id) or abort(404)
         action = request.form.get("action")
         
         if action in ("preview", "save"):
@@ -51,8 +52,8 @@ class MuseumTicketsMixin:
             return self._change_exhibitions(museum, selected)
         if action == "delete":
             for ticket in selected:
-                self.session.delete(ticket)
-            self.session.commit()
+                db.session.delete(ticket)
+            db.session.commit()
             flash(f"Deleted {len(selected)} ticket{'s' if len(selected) != 1 else ''}.")
             return self._reply(saved=True)
         abort(400)
@@ -72,12 +73,12 @@ class MuseumTicketsMixin:
                         setattr(ticket, key, value)
                 else:
                     ticket = models.Ticket(museum_id=museum.id, **row.values)
-                    self.session.add(ticket)
+                    db.session.add(ticket)
                 ticket.exhibitions = list(plan.exhibitions)
             try:
-                self.session.commit()
+                db.session.commit()
             except IntegrityError as error:
-                self.session.rollback()
+                db.session.rollback()
                 plan.errors.append(f"The database rejected the ticket: {error.orig}")
             else:
                 labels = {row.values["label"] for row in plan.rows}
@@ -98,7 +99,7 @@ class MuseumTicketsMixin:
         if commit and not errors:
             for change in changes:
                 change.ticket.price = change.new
-            self.session.commit()
+            db.session.commit()
             flash(f"Changed the price of {len(changes)} ticket{'s' if len(changes) != 1 else ''}.")
             return self._reply(saved=True)
         return self._reply(price_changes=changes, errors=errors)
@@ -115,9 +116,9 @@ class MuseumTicketsMixin:
                 if edit.exhibitions is not None:
                     edit.ticket.exhibitions = list(edit.exhibitions)
             try:
-                self.session.commit()
+                db.session.commit()
             except IntegrityError as error:
-                self.session.rollback()
+                db.session.rollback()
                 errors.append(f"The database rejected the change: {error.orig}")
             else:
                 flash(f"Changed {len(edits)} ticket{'s' if len(edits) != 1 else ''}.")
@@ -133,11 +134,11 @@ class MuseumTicketsMixin:
             for copy in copies:
                 ticket = models.Ticket(museum_id=museum.id, **copy.values)
                 ticket.exhibitions = list(copy.exhibitions)
-                self.session.add(ticket)
+                db.session.add(ticket)
             try:
-                self.session.commit()
+                db.session.commit()
             except IntegrityError as error:
-                self.session.rollback()
+                db.session.rollback()
                 errors.append(f"The database rejected the copies: {error.orig}")
             else:
                 flash(f"Created {len(copies)} cop{'y' if len(copies) == 1 else 'ies'}.")
@@ -153,6 +154,6 @@ class MuseumTicketsMixin:
         if not chosen or len(chosen) != len(wanted):
             return self._reply(errors=["Pick at least one exhibition of this museum."])
         changed = change_exhibitions(selected, mode, chosen)
-        self.session.commit()
+        db.session.commit()
         flash(f"Updated the exhibitions of {changed} ticket{'s' if changed != 1 else ''}.")
         return self._reply(saved=True)

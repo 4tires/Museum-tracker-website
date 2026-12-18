@@ -36,15 +36,27 @@
             <input type="number" name="duration" min="1" max="1440" step="1" inputmode="numeric" class="narrow">
           </label>
         {% endif %}
-        <label>Rating
-          <select name="rating">
-            <option value="">No rating</option>
-            {% for n in range(10, 0, -1) %}
-              <option value="{{ n }}" {{ 'selected' if activity.review and activity.review.rating == n }}>{{ n }}/10</option>
-            {% endfor %}
-          </select>
-        </label>
       </div>
+
+      {# 1 to 10 as a row of buttons: plain radio inputs, so it works without JavaScript.
+         The last one ("none") is the default and means "don't rate". #}
+      {% set current = activity.review.rating if activity.review and activity.review.rating else 0 %}
+      <fieldset class="rating-picker">
+        <legend>Rating</legend>
+        <div class="rating-options">
+          {% for n in range(1, 11) %}
+            <label class="rating-option">
+              <input type="radio" name="rating" value="{{ n }}" class="visually-hidden"{% if current == n %} checked{% endif %}>
+              <span aria-hidden="true">{{ n }}</span>
+              <span class="visually-hidden">{{ n }} out of 10</span>
+            </label>
+          {% endfor %}
+          <label class="rating-option rating-none">
+            <input type="radio" name="rating" value="" class="visually-hidden"{% if not current %} checked{% endif %}>
+            <span>No rating</span>
+          </label>
+        </div>
+      </fieldset>
 
       <label class="log-review">Review
         <textarea name="review" rows="4" maxlength="5000"

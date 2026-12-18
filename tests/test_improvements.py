@@ -1,7 +1,6 @@
 """Account editing, public reviews, open-now status and the museum list."""
 
 from datetime import date, datetime, time, timezone
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -206,3 +205,18 @@ def test_registering_with_the_dropdown(app, data):
 
 def test_change_password_page(app, data):
     assert client_for(app, "ana").get("/change").status_code == 200
+
+
+def test_register_form_refuses_bad_input_with_messages(app, data):
+    good = dict(FORM, username="outro", email="outro@gmail.com", password="a long enough password 91",
+                password_confirm="a long enough password 91")
+    client = app.test_client()
+    assert client.get("/register").status_code == 200
+    taken = client.post("/register", data=dict(good, email="ana@example.com")).get_data(as_text=True)
+    assert "already associated" in taken
+    mismatch = client.post("/register", data=dict(good, password_confirm="something else entirely")).get_data(as_text=True)
+    assert "do not match" in mismatch
+    missing = client.post("/register", data={k: v for k, v in good.items() if k != "birth_date"})
+    assert missing.status_code == 200
+    with app.app_context():
+        assert db.session.execute(db.select(User).where(User.username == "outro")).scalar_one_or_none() is None

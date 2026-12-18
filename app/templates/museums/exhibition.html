@@ -62,7 +62,7 @@
 
     {{ panel("exhibition", exhibition.id, activity, can_wish=not archived) }}
 
-    {{ reviews_section(reviews) }}
+    {{ reviews_section(reviews, reviews_page) }}
 
     {% if not archived %}
       <section class="opening-hours">

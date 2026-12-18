@@ -7,6 +7,7 @@ from flask import flash, jsonify, redirect, render_template, request
 from flask_admin import expose
 from werkzeug.exceptions import abort
 
+from ..extensions import db
 from ..models import MuseumPass
 from .pass_prices_edit import bulk_update, expand_rows, parse_form, prices_context
 
@@ -21,7 +22,7 @@ class PassPricesMixin:
     def prices_view(self, pass_id):
         if not self.can_edit:
             abort(403)
-        museum_pass = self.session.get(MuseumPass, pass_id) or abort(404)
+        museum_pass = db.session.get(MuseumPass, pass_id) or abort(404)
         back = self.get_url(".edit_view", id=museum_pass.id,
                             url=request.form.get("return_url") or None)
         action = request.form.get("action")
@@ -32,8 +33,8 @@ class PassPricesMixin:
             saved = False
             if action == "save":
                 if expansion.can_save:
-                    self.session.add_all(expansion.to_add)
-                    self.session.commit()
+                    db.session.add_all(expansion.to_add)
+                    db.session.commit()
                     flash(f"Added {len(expansion.to_add)} prices.")
                     saved = True
                 elif not expansion.errors:
@@ -47,8 +48,8 @@ class PassPricesMixin:
             flash("Select at least one row first.")
         elif action == "delete":
             for p in selected:
-                self.session.delete(p)
-            self.session.commit()
+                db.session.delete(p)
+            db.session.commit()
             flash(f"Deleted {len(selected)} prices.")
         elif action == "bulk_update":
             count, errors = bulk_update(selected, request.form)
@@ -56,6 +57,6 @@ class PassPricesMixin:
                 for e in errors:
                     flash(e)
             else:
-                self.session.commit()
+                db.session.commit()
                 flash(f"Updated {count} prices.")
         return redirect(back)
