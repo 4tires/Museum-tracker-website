@@ -78,15 +78,43 @@ def test_a_time_the_user_set_is_not_asked(app, museums):
         assert fake.calls == []
 
 
-def test_without_a_key_nothing_is_asked(app, museums):
+def test_without_a_key_nothing_is_asked(app, museums, caplog):
     fake = Fake()
     app.config["OPENROUTESERVICE_API_KEY"] = None
+    walking._warned_no_key = False
+    walking.log.disabled = False        # alembic's logging setup in test_slugs.py switches loggers off
     try:
-        with app.app_context():
+        with app.app_context(), caplog.at_level("WARNING", logger=walking.log.name):
+            assert walking.walking_times(museums, {}, fetch=fake) == {}
             assert walking.walking_times(museums, {}, fetch=fake) == {}
     finally:
         app.config["OPENROUTESERVICE_API_KEY"] = "test-key"
     assert fake.calls == []
+    assert [r.getMessage() for r in caplog.records].count(caplog.records[0].getMessage()) == 1   # said once
+    assert "OPENROUTESERVICE_API_KEY is empty" in caplog.text
+
+
+def test_the_key_is_sent_without_spaces_or_quotes(app, museums):
+    fake = Fake()
+    seen = []
+    app.config["OPENROUTESERVICE_API_KEY"] = ' "abc123" '
+    try:
+        with app.app_context():
+            walking.walking_times(museums, {}, fetch=lambda points, key: seen.append(key) or fake(points, key))
+    finally:
+        app.config["OPENROUTESERVICE_API_KEY"] = "test-key"
+    assert seen == ["abc123"]
+
+
+def test_a_refused_request_says_what_the_service_said(monkeypatch):
+    import io
+    import urllib.error
+
+    def refuse(request, timeout, context=None):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(b'{"error":"Access denied"}'))
+    monkeypatch.setattr(walking.urllib.request, "urlopen", refuse)
+    with pytest.raises(RuntimeError, match="HTTP 403.*Access denied"):
+        walking.fetch_matrix([(38.7, -9.1), (38.71, -9.13)], "k")
 
 
 def test_a_failed_lookup_keeps_the_default_and_pauses(app, museums):

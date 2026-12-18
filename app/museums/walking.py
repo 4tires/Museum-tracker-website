@@ -13,12 +13,17 @@ is asked once: the answer is kept in the walking_times table until a museum's
 coordinates change. When the service can't be reached, or there is no
 OPENROUTESERVICE_API_KEY, the pair keeps the default and the next plan asks
 again (after a pause, so a service that is down isn't hammered).
+
+A failure, or a missing key, is written to the log (the terminal running Flask).
+`python check_walking.py` runs the whole chain once and says what stops it.
 """
 
 import json
 import logging
 import math
+import ssl
 import time
+import urllib.error
 import urllib.request
 from itertools import combinations
 
@@ -33,10 +38,30 @@ from .visit_time import WALK_MAX_KM, distance_km
 log = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS = 300         # pause after a failed lookup
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = 10
 MATRIX_URL = "https://api.heigit.org/openrouteservice/v2/matrix/foot-walking"
+# urllib's default "Python-urllib/3.x" agent is refused by some services.
+USER_AGENT = "museum-tracker/1.0 (walking times)"
 
 _failed_at = None                 # time.monotonic() of the last failure
+_warned_no_key = False
+
+
+def ssl_context() -> ssl.SSLContext:
+    """Verify the service's certificate against certifi's list of trusted authorities.
+
+    Python on Windows otherwise uses the system store, which can lack a current
+    root certificate ("certificate has expired"). Verification stays on."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def clean_key(raw) -> str:
+    """The key as it should be sent: no spaces, no quotes copied from the .env line."""
+    return (raw or "").strip().strip("\"'").strip()
 
 
 def near_pairs(museums, user_set) -> list[tuple[int, int]]:
@@ -59,15 +84,20 @@ def fetch_matrix(points, key):
     }).encode()
     request = urllib.request.Request(MATRIX_URL, data=body, headers={
         "Authorization": key, "Content-Type": "application/json", "Accept": "application/json",
+        "User-Agent": USER_AGENT,
     })
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        return json.load(response)["durations"]
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=ssl_context()) as response:
+            return json.load(response)["durations"]
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"HTTP {error.code} from OpenRouteService: {detail}") from error
 
 
 def walking_times(museums, user_set, fetch=fetch_matrix) -> dict[tuple[int, int], int]:
     """Minutes of walking for the pairs that have one, asking the service for
     those not kept yet. `fetch` is only replaced by tests."""
-    global _failed_at
+    global _failed_at, _warned_no_key
     wanted = near_pairs(museums, user_set)
     if not wanted:
         return {}
@@ -79,7 +109,12 @@ def walking_times(museums, user_set, fetch=fetch_matrix) -> dict[tuple[int, int]
         ).scalars()
     }
     missing = [pair for pair in wanted if pair not in kept]
-    key = current_app.config.get("OPENROUTESERVICE_API_KEY")
+    key = clean_key(current_app.config.get("OPENROUTESERVICE_API_KEY"))
+    if missing and not key and not _warned_no_key:
+        _warned_no_key = True
+        log.warning("Walking times: OPENROUTESERVICE_API_KEY is empty, so %d pair(s) keep the "
+                    "default travel time. Is .env next to config.py, and was Flask restarted "
+                    "after editing it?", len(missing))
     cooling = _failed_at is not None and time.monotonic() - _failed_at < RETRY_AFTER_SECONDS
     if missing and key and not cooling:
         by_id = {m.id: m for m in museums}
