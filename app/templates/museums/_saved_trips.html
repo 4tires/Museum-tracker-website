@@ -33,3 +33,40 @@
     {% endfor %}
   </ul>
 {% endmacro %}
+
+{# The same trips as a strip of cards, for the top of the planner. #}
+{% macro trip_reel(trips, back) %}
+  {% if not trips %}
+    <p class="muted">No saved trips yet. Plan one below and save it.</p>
+  {% else %}
+    <ul class="trip-reel">
+      {% for t in trips %}
+        <li class="trip-card{% if t.past %} past{% endif %}">
+          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}">{{ t.name }}</a></strong>
+          <span class="muted">
+            {{ t.start.day }} {{ t.start.strftime("%b") }}{% if t.end != t.start %} – {{ t.end.day }} {{ t.end.strftime("%b") }}{% endif %} {{ t.end.year }}
+            {%- if t.past %} · past{% endif %}
+          </span>
+          <span class="muted trip-card-museums">{{ t.museums | join(", ") if t.museums else "Its museums are no longer on the site." }}</span>
+          <div class="saved-trip-actions">
+            <details>
+              <summary class="link-button">Rename</summary>
+              <form method="post" action="{{ url_for('museums.rename_trip', trip_id=t.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="back" value="{{ back }}">
+                <input type="text" name="name" value="{{ t.name }}" maxlength="80" required aria-label="New name for {{ t.name }}">
+                <button type="submit">Save name</button>
+              </form>
+            </details>
+            <form method="post" action="{{ url_for('museums.delete_trip', trip_id=t.id) }}"
+                  data-name="{{ t.name }}" onsubmit="return confirm('Delete “' + this.dataset.name + '”?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="back" value="{{ back }}">
+              <button type="submit" class="link-button" aria-label="Delete {{ t.name }}">Delete</button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endmacro %}

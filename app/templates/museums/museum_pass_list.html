@@ -49,7 +49,7 @@
         <span>Includes transport</span>
       </label>
       <div class="pass-filter-actions">
-        <button type="submit">Apply</button>
+        <noscript><button type="submit">Apply</button></noscript>
         {% if view.is_filtered %}<a href="{{ url_for('museums.passes') }}">Clear</a>{% endif %}
       </div>
     </form>
@@ -105,4 +105,8 @@
       {{ pager(page) }}
     {% endif %}
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='autosubmit.js') }}"></script>
 {% endblock %}

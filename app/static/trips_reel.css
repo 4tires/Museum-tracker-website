@@ -1,0 +1,6 @@
+.trip-reel { list-style: none; margin: 0; padding: 0.25rem 0 0.75rem; display: flex; gap: 0.75rem; overflow-x: auto; scroll-snap-type: x proximity; }
+.trip-card { flex: 0 0 15rem; scroll-snap-align: start; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
+.trip-card.past { opacity: 0.7; }
+.trip-card-museums { font-size: 0.85rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.trip-card .saved-trip-actions { margin-top: auto; display: flex; gap: 1rem; align-items: baseline; }
+.trip-reel-section h2 { font-size: 1.05rem; margin: 0 0 0.25rem; }

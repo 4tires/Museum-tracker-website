@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "macros.html" import note, name_en %}
+{% from "museums/_saved_trips.html" import trip_reel %}
 
 {# The trip-wide "Duration based on" and "Pace" selects. Days and museums use
    the icon controls below. #}
@@ -104,7 +105,17 @@
 
 {% block title %}Museum Tracker · Plan a trip{% endblock %}
 
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='trips_reel.css') }}">
+{% endblock %}
+
 {% block content %}
+  {# Saved trips: a strip you scroll sideways. Outside #trip-form, because forms can't nest. #}
+  <section class="trip-reel-section" aria-labelledby="reel-title">
+    <h2 id="reel-title">Your trips</h2>
+    {{ trip_reel(saved_trips, "trip") }}
+  </section>
+
   <h1>Plan a trip</h1>
   <p class="muted">
     Prices are for you: age {{ ages }}{% if traveller.student %}, student{% endif %}{% if residence %},
@@ -546,7 +557,6 @@
     </form>
     <p class="muted"><small>A name you already used is refused: delete or rename that trip first, or pick another name.</small></p>
 
-    <p><a href="{{ url_for('museums.my_trips') }}">See your saved trips</a></p>
   </section>
 
   {# Shown by static/trip.js after a museum is removed. #}

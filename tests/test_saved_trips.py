@@ -103,10 +103,11 @@ def test_only_the_owner_sees_and_deletes_a_trip(app, users):
 def test_trips_are_listed_on_their_page_and_on_me(app, users):
     ana = client_for(app, "ana")
     ana.post("/trip/saved", data={"name": "Lisbon in December", "query": QUERY})
-    for url in ("/trips", "/me"):
+    for url in ("/trip", "/me"):
         page = ana.get(url).get_data(as_text=True)
         assert "Lisbon in December" in page and "8 Dec" in page and "M1" in page
-    assert "Lisbon in December" not in client_for(app, "rui").get("/trips").get_data(as_text=True)
+    assert "Lisbon in December" not in client_for(app, "rui").get("/trip").get_data(as_text=True)
+    assert ana.get("/trips").status_code == 302
 
 
 def test_trips_stay_off_the_public_profile(app, users):

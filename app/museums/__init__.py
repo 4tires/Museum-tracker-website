@@ -318,6 +318,7 @@ def trip():
         max_travel=MAX_TRAVEL_MINUTES,
         max_breaks=MAX_BREAKS,
         duration_text=duration_text,
+        saved_trips=saved_trip_rows(current_user.id, date.today()),
     )
 
 
@@ -391,7 +392,8 @@ def save_trip():
 @bp.route("/trips")
 @auth_required()
 def my_trips():
-    return render_template("museums/trips.html", trips=saved_trip_rows(current_user.id, date.today()))
+    """Saved trips now sit on top of the planner."""
+    return redirect(url_for("museums.trip"))
 
 
 def _own_trip(trip_id):
@@ -402,10 +404,10 @@ def _own_trip(trip_id):
 
 
 def _back_to_trips():
-    """The list the rename or delete was made from: /me or /trips."""
+    """The page the rename or delete was made from: /me or the planner."""
     if request.form.get("back") == "me":
         return redirect(url_for("users.me") + "#my-trips")
-    return redirect(url_for("museums.my_trips"))
+    return redirect(url_for("museums.trip"))
 
 
 @bp.post("/trip/saved/<int:trip_id>/rename")
