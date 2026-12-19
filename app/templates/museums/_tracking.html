@@ -67,7 +67,7 @@
         {% if activity.suggest_today %}Clear the date to review without logging a visit.{% endif %}
         Logging another visit doesn't change your review unless you fill in a rating or text.
       </p>
-      <button type="submit">{{ 'Save changes' if activity.review else 'Save' }}</button>
+      <button type="submit" class="button">{{ 'Save changes' if activity.review else 'Save' }}</button>
     </form>
 
     {% if activity.review %}
@@ -85,7 +85,8 @@
           <li>
             {{ v.visit_date.strftime("%d/%m/%Y") }}
             {% if v.duration_minutes %}<span class="muted">· {{ v.duration_minutes // 60 }}h{{ '%02d' % (v.duration_minutes % 60) }}</span>{% endif %}
-            <form method="post" action="{{ url_for('museums.' ~ ep ~ 'delete_visit', subject_id=subject_id, visit_id=v.id) }}" class="inline-form">
+            <form method="post" action="{{ url_for('museums.' ~ ep ~ 'delete_visit', subject_id=subject_id, visit_id=v.id) }}" class="inline-form"
+                  onsubmit="return confirm('Remove this visit?')">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="link-button" aria-label="Remove the visit on {{ v.visit_date.strftime('%d/%m/%Y') }}">remove</button>
             </form>

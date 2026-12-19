@@ -4,37 +4,54 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Museum Tracker{% endblock %}</title>
+  {% block meta %}<meta name="description" content="Opening hours, ticket prices and passes for museums, and a planner for your trip.">{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
-    <header>
-    <a href="{{ url_for('museums.museums') }}">Museums</a>
-    <a href="{{ url_for('museums.passes') }}">Passes</a>
-    <a href="{{ url_for('museums.trip') }}">Plan a trip</a>
-    {% if current_user.is_authenticated %}
-      <a href="{{ url_for('users.me') }}">My page</a>
-      {% if current_user.has_role('admin') %}
-        <a href="{{ url_for('admin.index') }}">Admin</a>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  {# `current` marks the section of the site the page belongs to (aria-current + highlight). #}
+  {% set ep = request.endpoint or '' %}
+  {% macro nav_link(label, endpoint, current) -%}
+    <a href="{{ url_for(endpoint) }}"{% if current %} aria-current="page"{% endif %}>{{ label }}</a>
+  {%- endmacro %}
+
+  <header class="site-header">
+    <a class="brand" href="{{ url_for('museums.museums') }}">Museum Tracker</a>
+    <nav aria-label="Main">
+      {{ nav_link("Museums", "museums.museums", ep in ("museums.museums", "museums.museum", "museums.museum_archive", "museums.exhibition")) }}
+      {{ nav_link("Passes", "museums.passes", ep in ("museums.passes", "museums.pass_compare", "museums.museum_pass")) }}
+      {{ nav_link("Plan a trip", "museums.trip", ep.startswith("museums.trip")) }}
+      {% if current_user.is_authenticated %}
+        {{ nav_link("My page", "users.me", ep.startswith("users.")) }}
+        {% if current_user.has_role('admin') %}
+          <a href="{{ url_for('admin.index') }}">Admin</a>
+        {% endif %}
+        <form action="{{ url_for('security.logout') }}" method="post" class="logout-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Logout</button>
+        </form>
+      {% else %}
+        {{ nav_link("Login", "security.login", ep == "security.login") }}
+        {{ nav_link("Register", "security.register", ep == "security.register") }}
       {% endif %}
-      <form action="{{ url_for('security.logout') }}" method="post" class="logout-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Logout</button>
-      </form>
-    {% else %}
-      <a href="{{ url_for('security.login') }}">Login</a>
-      <a href="{{ url_for('security.register') }}">Register</a>
-    {% endif %}
+    </nav>
   </header>
 
-  <main>
+  <main id="main">
     {% with messages = get_flashed_messages() %}
-      {% for message in messages %}<p class="flash">{{ message }}</p>{% endfor %}
+      {% if messages %}
+        <div class="flashes" role="status">
+          {% for message in messages %}<p class="flash">{{ message }}</p>{% endfor %}
+        </div>
+      {% endif %}
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
   <script src="{{ url_for('static', filename='notes.js') }}"></script>
   <script src="{{ url_for('static', filename='period_tabs.js') }}"></script>
+  <script src="{{ url_for('static', filename='hours_today.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

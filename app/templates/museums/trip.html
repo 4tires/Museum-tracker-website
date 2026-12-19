@@ -110,13 +110,17 @@
 {% endblock %}
 
 {% block content %}
-  {# Saved trips: a strip you scroll sideways. Outside #trip-form, because forms can't nest. #}
-  <section class="trip-reel-section" aria-labelledby="reel-title">
-    <h2 id="reel-title">Your trips</h2>
-    {{ trip_reel(saved_trips, "trip") }}
-  </section>
-
   <h1>Plan a trip</h1>
+
+  {# Saved trips: a strip you scroll sideways. Outside #trip-form, because forms can't nest.
+     Only shown once there is something in it, so the page opens on the planner. #}
+  {% if saved_trips %}
+    <section class="trip-reel-section" aria-labelledby="reel-title">
+      <h2 id="reel-title">Your trips</h2>
+      {{ trip_reel(saved_trips, "trip") }}
+    </section>
+  {% endif %}
+
   <p class="muted">
     Prices are for you: age {{ ages }}{% if traveller.student %}, student{% endif %}{% if residence %},
     resident of {{ residence }}{% endif %}.

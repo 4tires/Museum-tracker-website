@@ -5,13 +5,20 @@
 
 {% block title %}Museum Tracker · {{ museum.name }}{% endblock %}
 
+{% block meta %}
+  <meta name="description" content="{{ (museum.description or ('Opening hours, tickets and reviews for ' ~ museum.name ~ ' in ' ~ museum.city ~ '.')) | truncate(160) }}">
+  <meta property="og:title" content="{{ museum.name }}">
+  <meta property="og:type" content="website">
+  {% if museum.image_url %}<meta property="og:image" content="{{ museum.image_url }}">{% endif %}
+{% endblock %}
+
 {% block content %}
-  <p><a href="{{ url_for('museums.museums') }}">← All museums</a></p>
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url_for('museums.museums') }}">← All museums</a></nav>
 
   <article class="museum">
     <header class="museum-header">
       {% if museum.image_url %}
-        <img class="museum-cover" src="{{ museum.image_url }}" alt="{{ museum.name }}">
+        <img class="museum-cover" src="{{ museum.image_url }}" alt="" width="192" height="144">
       {% endif %}
       <div>
         <h1>
@@ -21,15 +28,25 @@
         {% if status %}
           <p class="open-status {{ status.kind }}"><strong>{{ status.headline }}</strong>{% if status.detail %} · {{ status.detail }}{% endif %}</p>
         {% endif %}
+        <p class="museum-rating">
+          <a href="#reviews">
+            {% if reviews.ratings %}
+              <strong>★ {{ "%.1f" | format(reviews.average) }}</strong>/10
+              <span class="muted">· {{ reviews.ratings }} rating{{ 's' if reviews.ratings != 1 }}</span>
+            {% else %}
+              <span class="muted">No ratings yet</span>
+            {% endif %}
+          </a>
+        </p>
+        <div class="museum-actions">
+          <a class="button" href="#your-activity">Log a visit or review</a>
+          {% if museum.website %}
+            <a class="button secondary" href="{{ museum.website }}" target="_blank" rel="noopener noreferrer">Official website<span class="visually-hidden"> (opens in a new tab)</span> ↗</a>
+          {% endif %}
+        </div>
       <dl class="museum-details">
         <dt>Address</dt>
         <dd>{{ museum.address }}</dd>
-        {% if museum.website %}
-        <dt>Website</dt>
-        <dd>
-          <a href="{{ museum.website }}" target="_blank" rel="noopener noreferrer">{{ museum.name }}</a>
-        </dd>
-        {% endif %}
         {% if museum.languages %}
         <dt>Text languages</dt>
         <dd>{{ museum.languages | map(attribute="name") | sort | join(", ") }}</dd>
@@ -42,11 +59,17 @@
       </div>
     </header>
 
-    {{ panel("museum", museum.id, activity) }}
+    <nav class="section-nav" aria-label="On this page">
+      <a href="#about">About</a>
+      <a href="#exhibitions">Exhibitions</a>
+      <a href="#hours">Opening hours</a>
+      <a href="#tickets">Tickets</a>
+      <a href="#audioguides">Audioguides</a>
+      <a href="#guided-visits">Guided visits</a>
+      <a href="#reviews">Reviews</a>
+    </nav>
 
-    {{ reviews_section(reviews, reviews_page) }}
-
-    <section>
+    <section id="about">
       <h2>About</h2>
       {% if museum.description %}
         <p>{{ museum.description }}</p>
@@ -55,7 +78,7 @@
       {% endif %}
     </section>
 
-    <section>
+    <section id="exhibitions">
       <h2>Exhibitions</h2>
 
       {% if exhibitions.permanent %}
@@ -101,7 +124,7 @@
       {% endif %}
     </section>
 
-    <section class="opening-hours">
+    <section class="opening-hours" id="hours">
       <h2>Opening hours</h2>
 
       {% if hours.is_empty %}
@@ -123,7 +146,7 @@
       {% endfor %}
     </section>
 
-    <section class="tickets">
+    <section class="tickets" id="tickets">
       <h2>Tickets</h2>
 
       {% if tickets.is_empty %}
@@ -239,7 +262,7 @@
       {% endif %}
     </section>
 
-    <section class="audioguides">
+    <section class="audioguides" id="audioguides">
       <h2>Audioguides</h2>
 
       {% if audioguides %}
@@ -257,7 +280,7 @@
       {% endif %}
     </section>
 
-    <section class="guided-visits">
+    <section class="guided-visits" id="guided-visits">
       <h2>Guided visits</h2>
 
       {% if guided_visits %}
@@ -281,6 +304,10 @@
         <p class="muted">No guided visits listed yet.</p>
       {% endif %}
     </section>
+
+    {{ reviews_section(reviews, reviews_page) }}
+
+    {{ panel("museum", museum.id, activity) }}
   </article>
 
 {% endblock %}

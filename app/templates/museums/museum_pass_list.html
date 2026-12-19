@@ -59,7 +59,7 @@
     {% else %}
       <p class="muted">Showing {{ page.first }}–{{ page.last }} of {{ view.rows | length }}{% if view.rows | length != view.total %} (filtered from {{ view.total }}){% endif %}. Tick 2 to {{ max_compare }} passes to compare them.</p>
 
-      <form method="get" action="{{ url_for('museums.pass_compare') }}">
+      <form method="get" action="{{ url_for('museums.pass_compare') }}" class="compare-form" data-max="{{ max_compare }}">
         <div class="table-scroll">
           <table class="ticket-table pass-list">
             <thead>
@@ -100,7 +100,10 @@
             </tbody>
           </table>
         </div>
-        <button type="submit">Compare selected</button>
+        <div class="compare-bar">
+          <button type="submit" class="button" data-compare-submit>Compare selected</button>
+          <span class="muted" data-compare-status aria-live="polite"></span>
+        </div>
       </form>
       {{ pager(page) }}
     {% endif %}
@@ -109,4 +112,5 @@
 
 {% block scripts %}
   <script src="{{ url_for('static', filename='autosubmit.js') }}"></script>
+  <script src="{{ url_for('static', filename='compare.js') }}"></script>
 {% endblock %}

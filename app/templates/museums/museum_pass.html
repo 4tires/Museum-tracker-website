@@ -4,14 +4,17 @@
 {% block title %}Museum Tracker · {{ museum_pass.name }}{% endblock %}
 
 {% block content %}
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url_for('museums.passes') }}">← All passes</a></nav>
+
   <article class="museum-pass">
     <header>
       <h1>{{ museum_pass.name }}{{ note(museum_pass.notes) }}</h1>
+      {% if museum_pass.website %}
+        <div class="museum-actions">
+          <a class="button secondary" href="{{ museum_pass.website }}" target="_blank" rel="noopener noreferrer">Official website<span class="visually-hidden"> (opens in a new tab)</span> ↗</a>
+        </div>
+      {% endif %}
       <dl class="museum-details">
-        {% if museum_pass.website %}
-          <dt>Website</dt>
-          <dd><a href="{{ museum_pass.website }}" target="_blank" rel="noopener noreferrer">{{ museum_pass.website }}</a></dd>
-        {% endif %}
         <dt>Public transport</dt>
         <dd>{{ "Included" if museum_pass.includes_transport else "Not included" }}</dd>
       </dl>

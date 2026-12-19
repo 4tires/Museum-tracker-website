@@ -426,3 +426,112 @@ body {
 
 /* Previous / next under a long list. */
 .pager { display: flex; gap: 1rem; align-items: center; justify-content: center; margin: 1.25rem 0; }
+
+/* ---------- Site chrome: skip link, header, navigation, messages ---------- */
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { line-height: 1.55; color: #1d1d1f; }
+
+.skip-link {
+  position: absolute; left: 0.5rem; top: -4rem; z-index: 100;
+  padding: 0.5rem 0.9rem; background: #222; color: #fff; border-radius: 0.4rem;
+}
+.skip-link:focus { top: 0.5rem; }
+
+.site-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem;
+  margin-bottom: 1.5rem; padding-bottom: 0.6rem; border-bottom: 1px solid #ddd;
+}
+.site-header .brand { margin-right: auto; font-weight: 700; font-size: 1.1rem; color: inherit; text-decoration: none; }
+.site-header nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.site-header nav a, .logout-form button {
+  font: inherit; padding: 0.45rem 0.75rem; border: 0; border-radius: 0.4rem;
+  background: none; color: inherit; text-decoration: none; cursor: pointer;
+}
+.site-header nav a:hover, .logout-form button:hover { background: #f0f0f0; }
+.site-header nav a[aria-current="page"] { background: #222; color: #fff; }
+.logout-form { display: inline; margin: 0; }
+:focus-visible { outline: 2px solid #4a90d9; outline-offset: 2px; }
+
+.flashes { margin-bottom: 1rem; }
+.flash { margin: 0 0 0.5rem; padding: 0.6rem 1rem; background: #eef3fa; border-left: 4px solid #1a56a0; border-radius: 0.4rem; }
+
+.button {
+  display: inline-block; padding: 0.5rem 0.9rem; border: 1px solid #222; border-radius: 0.4rem;
+  background: #222; color: #fff; text-decoration: none; font-weight: 600; font-size: 0.95rem;
+}
+.button:hover { background: #000; }
+.button.secondary { background: #fff; color: #222; }
+.button.secondary:hover { background: #f4f4f4; }
+
+/* ---------- Museum page ---------- */
+.breadcrumb { margin: 0 0 1rem; }
+.museum-rating { margin: 0.3rem 0 0; }
+.museum-rating a { color: inherit; text-decoration: none; }
+.museum-rating strong { font-size: 1.15rem; }
+.museum-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 1rem; }
+
+/* Jump links; stays visible so a long page can be navigated from anywhere. */
+.section-nav {
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 0.4rem; overflow-x: auto;
+  padding: 0.5rem 0; margin: 0 0 1.5rem; background: #fff; border-bottom: 1px solid #ddd;
+  scrollbar-width: thin;
+}
+.section-nav a {
+  flex: none; padding: 0.35rem 0.8rem; border: 1px solid #ddd; border-radius: 999px;
+  color: inherit; text-decoration: none; font-size: 0.9rem; white-space: nowrap;
+}
+.section-nav a:hover { border-color: #222; }
+
+article.museum > section { margin-bottom: 2.5rem; scroll-margin-top: 4rem; }
+article.museum > section > h2 { margin-bottom: 0.6rem; padding-bottom: 0.3rem; border-bottom: 1px solid #ddd; }
+
+/* ---------- Museum list: the whole row is one big link ---------- */
+.museum-list > li { position: relative; }
+.museum-list > li:hover { background: #fafafa; }
+.museum-list-name::after { content: ""; position: absolute; inset: 0; }
+
+@media (max-width: 600px) {
+  .site-header .brand { flex-basis: 100%; }
+  .museum-actions .button { flex: 1 1 8rem; text-align: center; }
+  /* On a phone the ticket table scrolls sideways; keep the row label in view. */
+  .ticket-table tbody th { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 #ddd; }
+  .ticket-table .rule-heading th { box-shadow: none; }
+}
+
+@media print {
+  .section-nav, .museum-actions, .activity, .skip-link { display: none; }
+}
+
+/* ---------- Round 2: links, buttons, compare bar ---------- */
+a { color: #1a56a0; text-underline-offset: 0.15em; }
+button.button { font: inherit; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
+.button:disabled { opacity: 0.45; cursor: not-allowed; }
+.compare-bar {
+  position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+  padding: 0.6rem 0; background: #fff; border-top: 1px solid #ddd;
+}
+.pass-list input[type="checkbox"] { width: 1.15rem; height: 1.15rem; }
+.pass-list input[type="checkbox"]:disabled { opacity: 0.4; }
+.museum-pass > header .museum-actions { margin-top: 0.25rem; }
+
+/* ---------- Round 3: real-data fixes ---------- */
+.museum-header { align-items: flex-start; }
+
+/* Hours tables: as wide as their content instead of stretched over the page. */
+.hours-table { width: auto; min-width: min(100%, 28rem); }
+.hours-table tr.today > * { background: #eef3fa; }
+.today-badge {
+  margin-left: 0.4rem; padding: 0.05rem 0.45rem; border-radius: 999px;
+  background: #1a56a0; color: #fff; font-size: 0.7rem; font-weight: 600; vertical-align: middle;
+}
+
+/* The visit/review form: its fields look like the rest of the site's forms. */
+.log-form input:not([type="radio"]), .log-form textarea {
+  font: inherit; padding: 0.45rem 0.6rem; border: 1px solid #ccc; border-radius: 0.4rem; background: #fff;
+}
+.log-form textarea { min-height: 6rem; resize: vertical; }
+.log-form input:focus-visible, .log-form textarea:focus-visible { border-color: #4a90d9; }
+.wish { padding: 0.5rem 1rem; font: inherit; font-size: 0.9rem; }
+.link-button { color: #1a56a0; }
+.visit-list li { margin-bottom: 0.25rem; }

@@ -5,13 +5,17 @@
 
 {% block title %}Museum Tracker · {{ exhibition.name }}{% endblock %}
 
+{% block meta %}
+  <meta name="description" content="{{ (exhibition.short_description or exhibition.long_description or ('Exhibition at ' ~ museum.name ~ ', ' ~ museum.city ~ '.')) | truncate(160) }}">
+{% endblock %}
+
 {% block content %}
-  <p><a href="{{ url_for('museums.museum', museum_id=museum.id) }}">← {{ museum.name }}</a></p>
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url_for('museums.museum', museum_id=museum.id) }}">← {{ museum.name }}</a></nav>
 
   <article class="exhibition">
     <header class="museum-header">
       {% if exhibition.image_url %}
-        <img class="museum-cover" src="{{ exhibition.image_url }}" alt="{{ exhibition.name }}">
+        <img class="museum-cover" src="{{ exhibition.image_url }}" alt="" width="192" height="144">
       {% endif %}
       <div>
         <h1>{{ exhibition.name }}{{ name_en(exhibition) }}</h1>
@@ -19,6 +23,22 @@
           <a href="{{ url_for('museums.museum', museum_id=museum.id) }}">{{ museum.name }}</a>
           · {{ museum.city }}, {{ museum.country | country_name }}
         </p>
+        <p class="museum-rating">
+          <a href="#reviews">
+            {% if reviews.ratings %}
+              <strong>★ {{ "%.1f" | format(reviews.average) }}</strong>/10
+              <span class="muted">· {{ reviews.ratings }} rating{{ 's' if reviews.ratings != 1 }}</span>
+            {% else %}
+              <span class="muted">No ratings yet</span>
+            {% endif %}
+          </a>
+        </p>
+        <div class="museum-actions">
+          <a class="button" href="#your-activity">Log a visit or review</a>
+          {% if exhibition.website %}
+            <a class="button secondary" href="{{ exhibition.website }}" target="_blank" rel="noopener noreferrer">Official page<span class="visually-hidden"> (opens in a new tab)</span> ↗</a>
+          {% endif %}
+        </div>
         <dl class="museum-details">
           <dt>Type</dt>
           <dd>{{ "Permanent" if exhibition.is_permanent else "Temporary" }}</dd>
@@ -41,15 +61,18 @@
             <dd>Ended</dd>
           {% endif %}
 
-          {% if exhibition.website %}
-            <dt>Website</dt>
-            <dd><a href="{{ exhibition.website }}" target="_blank" rel="noopener noreferrer">Official page</a></dd>
-          {% endif %}
         </dl>
       </div>
     </header>
 
-    <section>
+    <nav class="section-nav" aria-label="On this page">
+      <a href="#about">About</a>
+      {% if not archived %}<a href="#hours">Opening hours</a>{% endif %}
+      {% if guided_visits %}<a href="#guided-visits">Guided visits</a>{% endif %}
+      <a href="#reviews">Reviews</a>
+    </nav>
+
+    <section id="about">
       <h2>About</h2>
       {% if exhibition.long_description %}
         <p class="long-text">{{ exhibition.long_description }}</p>
@@ -60,12 +83,8 @@
       {% endif %}
     </section>
 
-    {{ panel("exhibition", exhibition.id, activity, can_wish=not archived) }}
-
-    {{ reviews_section(reviews, reviews_page) }}
-
     {% if not archived %}
-      <section class="opening-hours">
+      <section class="opening-hours" id="hours">
         <h2>Opening hours</h2>
         {% if hours.is_empty %}
           <p class="muted">
@@ -78,7 +97,7 @@
     {% endif %}
 
     {% if guided_visits %}
-      <section class="guided-visits">
+      <section class="guided-visits" id="guided-visits">
         <h2>Guided visits</h2>
         <ul class="info-list">
           {% for g in guided_visits %}
@@ -95,5 +114,9 @@
         </ul>
       </section>
     {% endif %}
+
+    {{ reviews_section(reviews, reviews_page) }}
+
+    {{ panel("exhibition", exhibition.id, activity, can_wish=not archived) }}
   </article>
 {% endblock %}

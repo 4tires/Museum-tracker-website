@@ -7,6 +7,7 @@
 {% block content %}
   <div class="auth-card">
     <h1>Register</h1>
+    <p class="muted">Your birth date, student status and country are only used to work out which tickets you can get. They are never shown to other people.</p>
     <form action="{{ url_for_security('register') }}" method="post"
           name="register_user_form" class="auth-form">
       {{ register_user_form.hidden_tag() }}
@@ -15,21 +16,21 @@
         <p class="flash">{{ error }}</p>
       {% endfor %}
 
-      {{ render_field_with_errors(register_user_form.email) }}
+      {{ render_field_with_errors(register_user_form.email, autocomplete="email", autofocus=true) }}
       {% if register_user_form.username %}
-        {{ render_field_with_errors(register_user_form.username) }}
+        {{ render_field_with_errors(register_user_form.username, autocomplete="username") }}
       {% endif %}
-      {{ render_field_with_errors(register_user_form.first_name) }}
-      {{ render_field_with_errors(register_user_form.last_name) }}
-      {{ render_field_with_errors(register_user_form.birth_date) }}
+      {{ render_field_with_errors(register_user_form.first_name, autocomplete="given-name") }}
+      {{ render_field_with_errors(register_user_form.last_name, autocomplete="family-name") }}
+      {{ render_field_with_errors(register_user_form.birth_date, autocomplete="bday") }}
       {{ render_field_with_errors(register_user_form.is_student) }}
       {{ render_field_with_errors(register_user_form.resident_country) }}
       {{ municipality(register_user_form) }}
-      {{ render_field_with_errors(register_user_form.password) }}
+      {{ render_field_with_errors(register_user_form.password, autocomplete="new-password") }}
       {% if register_user_form.password_confirm %}
-        {{ render_field_with_errors(register_user_form.password_confirm) }}
+        {{ render_field_with_errors(register_user_form.password_confirm, autocomplete="new-password") }}
       {% endif %}
-      {{ render_field_with_errors(register_user_form.submit) }}
+      {{ register_user_form.submit() }}
     </form>
     <p class="auth-alt">
       Already have an account? <a href="{{ url_for_security('login') }}">Log in</a>
