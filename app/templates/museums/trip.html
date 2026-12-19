@@ -112,12 +112,62 @@
 {% block content %}
   <h1>Plan a trip</h1>
 
+  {# This trip: its name, whether it is saved, and what can be done with it. Outside
+     #trip-form (forms can't nest). The name box is not refreshed, so a half-typed name
+     survives; the status and buttons are, and follow the plan. The buttons sit in the
+     refreshed part but belong to the save form through form="trip-save-form". #}
+  <section class="trip-toolbar" id="trip-toolbar-section" aria-label="This trip">
+    <form method="post" id="trip-save-form" class="trip-save"
+          action="{{ url_for('museums.update_trip', trip_id=open_trip.id) if open_trip else url_for('museums.save_trip') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="query" value="{{ plan_query }}" data-refresh id="save-query">
+      <label class="trip-name">
+        <span class="visually-hidden">Trip name</span>
+        <input type="text" name="name" maxlength="80" required
+               value="{{ open_trip.name if open_trip else '' }}"
+               placeholder="{{ 'Trip name' if open_trip else 'Name this trip to save it' }}">
+      </label>
+    </form>
+    <div class="trip-toolbar-actions" data-refresh id="trip-toolbar"{% if has_unsaved_changes %} data-unsaved="1"{% endif %}>
+      {% if open_trip %}
+        <span class="trip-status {{ 'changed' if has_unsaved_changes else 'saved' }}" role="status">
+          {{ "Unsaved changes" if has_unsaved_changes else "All changes saved" }}
+        </span>
+        <button type="submit" form="trip-save-form"{% if has_unsaved_changes %} class="primary"{% endif %}>Save changes</button>
+        <button type="submit" form="trip-save-form"
+                formaction="{{ url_for('museums.copy_trip', trip_id=open_trip.id) }}">Save as copy</button>
+        {% if has_unsaved_changes %}
+          <a href="{{ url_for('museums.trip') }}?{{ open_trip.query }}&amp;trip={{ open_trip.id }}">Discard changes</a>
+        {% endif %}
+        <a href="{{ url_for('museums.trip') }}">New trip</a>
+        <form method="post" action="{{ url_for('museums.delete_trip', trip_id=open_trip.id) }}"
+              data-name="{{ open_trip.name }}" onsubmit="return confirm('Delete “' + this.dataset.name + '”?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="link-button">Delete</button>
+        </form>
+      {% else %}
+        <span class="trip-status">New trip{% if view.museums %} · not saved yet{% endif %}</span>
+        {% if view.museums %}
+          <button type="submit" form="trip-save-form" class="primary">Save trip</button>
+        {% else %}
+          <span class="muted">Add a museum to save, print or export it.</span>
+        {% endif %}
+      {% endif %}
+      {% if view.museums %}
+        <span class="trip-exports">
+          <a href="{{ url_for('museums.trip_calendar', **export_params) }}">Calendar (.ics)</a> ·
+          <a href="{{ url_for('museums.trip_print', **export_params) }}">Print view</a>
+        </span>
+      {% endif %}
+    </div>
+  </section>
+
   {# Saved trips: a strip you scroll sideways. Outside #trip-form, because forms can't nest.
      Only shown once there is something in it, so the page opens on the planner. #}
   {% if saved_trips %}
     <section class="trip-reel-section" aria-labelledby="reel-title">
       <h2 id="reel-title">Your trips</h2>
-      {{ trip_reel(saved_trips, "trip") }}
+      {{ trip_reel(saved_trips, "trip", open_trip.id if open_trip else none) }}
     </section>
   {% endif %}
 
@@ -132,6 +182,8 @@
     {# What Enter presses. Without it, Enter in a date field would press the
        first suggestion and add that museum. #}
     <button type="submit" name="action" value="update" class="visually-hidden" tabindex="-1" aria-hidden="true">Refresh</button>
+    {# Which saved trip is open: sent with every change, so the address keeps it. #}
+    {% if open_trip %}<input type="hidden" name="trip" value="{{ open_trip.id }}">{% endif %}
     <div data-refresh id="trip-state">
       {% for mid in plan.museum_ids %}<input type="hidden" name="m" value="{{ mid }}">{% endfor %}
     </div>
@@ -534,34 +586,6 @@
       {% endif %}
     </div>
   </form>
-
-  {# A direct child of <main>, so it stays in view while the whole page scrolls. #}
-  {# Saving posts a form of its own: forms can't be nested. Only the parts that
-     follow the plan are refreshed, so a half-typed name survives. #}
-  <section class="trip-keep">
-    <h2>Keep this trip</h2>
-    <div data-refresh id="trip-export">
-      {% if view.museums %}
-        <p>
-          <a href="{{ url_for('museums.trip_calendar', **export_params) }}">Download calendar (.ics)</a> ·
-          <a href="{{ url_for('museums.trip_print', **export_params) }}">Print view</a>
-        </p>
-      {% else %}
-        <p class="muted">Add a museum to save, print or export the trip.</p>
-      {% endif %}
-    </div>
-    <form method="post" action="{{ url_for('museums.save_trip') }}" class="trip-save">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="query" value="{{ plan_query }}" data-refresh id="save-query">
-      <label>
-        <span>Name</span>
-        <input type="text" name="name" maxlength="80" required>
-      </label>
-      <button type="submit">Save trip</button>
-    </form>
-    <p class="muted"><small>A name you already used is refused: delete or rename that trip first, or pick another name.</small></p>
-
-  </section>
 
   {# Shown by static/trip.js after a museum is removed. #}
   <div class="trip-undo" id="trip-undo" role="status" hidden>

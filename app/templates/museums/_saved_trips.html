@@ -5,7 +5,7 @@
     {% for t in trips %}
       <li>
         <div class="saved-trip-info">
-          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}">{{ t.name }}</a></strong>
+          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}&amp;trip={{ t.id }}">{{ t.name }}</a></strong>
           <span class="muted">
             · {{ t.start.day }} {{ t.start.strftime("%b") }}{% if t.end != t.start %} – {{ t.end.day }} {{ t.end.strftime("%b") }}{% endif %} {{ t.end.year }}
             {%- if t.past %} · past{% endif %}
@@ -35,14 +35,15 @@
 {% endmacro %}
 
 {# The same trips as a strip of cards, for the top of the planner. #}
-{% macro trip_reel(trips, back) %}
+{# `current`: the id of the trip open in the planner, which is marked. #}
+{% macro trip_reel(trips, back, current=none) %}
   {% if not trips %}
     <p class="muted">No saved trips yet. Plan one below and save it.</p>
   {% else %}
     <ul class="trip-reel">
       {% for t in trips %}
-        <li class="trip-card{% if t.past %} past{% endif %}">
-          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}">{{ t.name }}</a></strong>
+        <li class="trip-card{% if t.past %} past{% endif %}{% if t.id == current %} current{% endif %}"{% if t.id == current %} aria-current="true"{% endif %}>
+          <strong><a href="{{ url_for('museums.trip') }}?{{ t.query }}&amp;trip={{ t.id }}">{{ t.name }}</a></strong>
           <span class="muted">
             {{ t.start.day }} {{ t.start.strftime("%b") }}{% if t.end != t.start %} – {{ t.end.day }} {{ t.end.strftime("%b") }}{% endif %} {{ t.end.year }}
             {%- if t.past %} · past{% endif %}

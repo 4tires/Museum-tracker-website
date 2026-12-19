@@ -8,7 +8,8 @@ import pytest
 from app import create_app
 from app.extensions import db
 from app.models import Museum, MuseumReview, User
-from app.municipalities import OTHER, place_key
+from app.countries import lives_in
+from app.municipalities import NOT_SHARED, OTHER, place_key
 from app.museums import tracking
 from app.museums.open_now import open_status
 from app.museums.reviews import average_ratings, reviews_of
@@ -36,7 +37,7 @@ def data(app):
                               city="Lisbon", country="PT", address="Street 1"))
         db.session.add(Museum(id=2, name="Soares dos Reis", city="Porto", country="PT", address="Street 2"))
         for i, (name, public) in enumerate((("ana", True), ("rui", True), ("eva", False)), start=1):
-            db.session.add(User(id=i, first_name=name, last_name=name,
+            db.session.add(User(id=i, username=name, first_name=name, last_name=name,
                                 email=f"{name}@example.com", password="unused", birth_date=date(1990, 1, 1),
                                 resident_country="PT", resident_municipality="Lisbon",
                                 fs_uniquifier=name, is_public=public))
@@ -66,7 +67,7 @@ def test_only_public_reviews_are_shown_and_counted(app, data):
     with app.app_context():
         found = reviews_of(tracking.MUSEUM, 1, viewer_id=None)
         assert found.average == 7 and found.ratings == 2
-        assert {user.email for _, user in found.others} == {"ana@example.com", "rui@example.com"}
+        assert {user.username for _, user in found.others} == {"ana", "rui"}
         assert average_ratings(tracking.MUSEUM) == {1: (7, 2)}
     page = app.test_client().get("/museums/1").get_data(as_text=True)
     assert "Lovely tiles" in page and "Secret opinion" not in page
@@ -75,7 +76,7 @@ def test_only_public_reviews_are_shown_and_counted(app, data):
 def test_your_own_review_is_not_repeated_under_other_peoples(app, data):
     with app.app_context():
         found = reviews_of(tracking.MUSEUM, 1, viewer_id=1)
-        assert [user.email for _, user in found.others] == ["rui"]
+        assert [user.username for _, user in found.others] == ["rui"]
 
 
 # --- open now. A winter Wednesday, when Lisbon time is UTC.
@@ -155,10 +156,10 @@ def test_a_user_can_edit_their_account(app, data):
 
 def test_editing_needs_a_login_and_touches_only_the_listed_fields(app, data):
     assert app.test_client().post("/me/edit", data=FORM).status_code == 302
-    client_for(app, "ana").post("/me/edit", data=FORM | {"email": "new@example.com"})
+    client_for(app, "ana").post("/me/edit", data=FORM | {"email": "new@example.com", "username": "root"})
     with app.app_context():
         ana = db.session.get(User, 1)
-        assert (ana.email, ana.slug) == ("ana@example.com", "ana-ana-1")
+        assert (ana.email, ana.username) == ("ana@example.com", "ana")
 
 
 def test_another_municipality_can_be_typed(app, data):
@@ -195,12 +196,40 @@ def test_lisboa_and_lisbon_are_one_place():
 
 def test_registering_with_the_dropdown(app, data):
     response = app.test_client().post("/register", data=dict(
-        FORM, email="novo@gmail.com", password="a long enough password 91",
+        FORM, username="novo", email="novo@gmail.com", password="a long enough password 91",
         password_confirm="a long enough password 91"))
     assert response.status_code == 302
     with app.app_context():
-        user = db.session.execute(db.select(User).where(User.email == "novo@gmail.com")).scalar_one()
+        user = db.session.execute(db.select(User).where(User.username == "novo")).scalar_one()
         assert user.resident_municipality == "Porto"
+
+
+def test_country_and_municipality_can_be_left_unshared(app, data):
+    client = client_for(app, "ana")
+    response = client.post("/me/edit", data=FORM | {"resident_country": "", "resident_municipality": NOT_SHARED})
+    assert response.status_code == 302
+    with app.app_context():
+        ana = db.session.get(User, 1)
+        assert (ana.resident_country, ana.resident_municipality) == ("", "")
+    page = client.get("/me/edit").get_data(as_text=True)      # the choice is still selected
+    assert page.count("I don&#39;t want to share that information") == 2
+    assert f'<option selected value="{NOT_SHARED}">' in page and '<option selected value="">' in page
+
+
+def test_registering_without_sharing_country_or_municipality(app, data):
+    response = app.test_client().post("/register", data=dict(
+        FORM, username="novo", email="novo@gmail.com", password="a long enough password 91",
+        password_confirm="a long enough password 91", resident_country="", resident_municipality=NOT_SHARED))
+    assert response.status_code == 302
+    with app.app_context():
+        user = db.session.execute(db.select(User).where(User.username == "novo")).scalar_one()
+        assert (user.resident_country, user.resident_municipality) == ("", "")
+    assert "I don&#39;t want to share that information" in app.test_client().get("/register").get_data(as_text=True)
+
+
+def test_someone_who_shares_nothing_meets_no_resident_condition():
+    assert not lives_in("PT", "") and not lives_in("EU", "")
+    assert lives_in("EU", "PT")
 
 
 def test_change_password_page(app, data):
@@ -208,7 +237,7 @@ def test_change_password_page(app, data):
 
 
 def test_register_form_refuses_bad_input_with_messages(app, data):
-    good = dict(FORM, email="outro@gmail.com", password="a long enough password 91",
+    good = dict(FORM, username="outro", email="outro@gmail.com", password="a long enough password 91",
                 password_confirm="a long enough password 91")
     client = app.test_client()
     assert client.get("/register").status_code == 200
@@ -219,4 +248,4 @@ def test_register_form_refuses_bad_input_with_messages(app, data):
     missing = client.post("/register", data={k: v for k, v in good.items() if k != "birth_date"})
     assert missing.status_code == 200
     with app.app_context():
-        assert db.session.execute(db.select(User).where(User.email == "outro@gmail.com")).scalar_one_or_none() is None
+        assert db.session.execute(db.select(User).where(User.username == "outro")).scalar_one_or_none() is None

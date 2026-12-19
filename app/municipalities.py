@@ -2,7 +2,8 @@
 
 Resident tickets and pass prices name a municipality ("Lisbon"), and a user
 qualifies when theirs is the same place. So users pick theirs from the names the
-site already uses, and can type another one if it isn't listed.
+site already uses, and can type another one if it isn't listed. They can also say
+they'd rather not share it: that is stored as "" and matches no resident ticket.
 """
 
 import unicodedata
@@ -11,9 +12,11 @@ from wtforms import SelectField, StringField
 from wtforms.fields import SelectChoice
 from wtforms.validators import Length
 
+from .countries import NOT_SHARED_LABEL
 from .extensions import db
 
 OTHER = "__other__"
+NOT_SHARED = "__not_shared__"   # the dropdown's value; what is stored is ""
 
 # Other names for the same place, folded -> the name the site uses.
 ALIASES = {"lisboa": "lisbon", "oporto": "porto"}
@@ -48,20 +51,25 @@ class MunicipalityFields:
     def fill_municipalities(self, current=None, submitted=False):
         names = known_municipalities()
         by_key = {place_key(n): n for n in names}
-        if current and not submitted:
-            if place_key(current) in by_key:
+        if current is not None and not submitted:
+            if not current:
+                self.resident_municipality.data = NOT_SHARED
+            elif place_key(current) in by_key:
                 self.resident_municipality.data = by_key[place_key(current)]
             else:
                 self.resident_municipality.data = OTHER
                 self.municipality_other.data = current
         self.resident_municipality.choices = [
             SelectChoice("", "Choose…"), *(SelectChoice(n, n) for n in names),
-            SelectChoice(OTHER, "Other (not listed)")]
+            SelectChoice(OTHER, "Other (not listed)"), SelectChoice(NOT_SHARED, NOT_SHARED_LABEL)]
 
     def validate_municipality(self) -> bool:
         field = self.resident_municipality
         by_key = {place_key(n): n for n in known_municipalities()}
         chosen = field.data or ""
+        if chosen == NOT_SHARED:
+            field.data = ""
+            return True
         if chosen == OTHER:
             chosen = (self.municipality_other.data or "").strip()
             if not chosen:

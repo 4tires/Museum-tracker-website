@@ -542,4 +542,16 @@
     search.value = "";
     send(action);
   });
+
+  // Leaving a saved trip with changes that were not saved: the browser asks first.
+  // Saving, copying and deleting are the toolbar's own forms, so they don't ask.
+  var leaving = false;
+  document.getElementById("trip-toolbar-section").addEventListener("submit", function () { leaving = true; });
+  window.addEventListener("beforeunload", function (event) {
+    var toolbar = document.getElementById("trip-toolbar");
+    if (!leaving && toolbar && toolbar.dataset.unsaved) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  });
 })();

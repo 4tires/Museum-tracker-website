@@ -6,7 +6,7 @@ from flask_wtf import FlaskForm
 from wtforms import BooleanField, DateField, SelectField, StringField, SubmitField
 from wtforms.validators import DataRequired, Length, ValidationError
 
-from ..countries import COUNTRY_NAME_CHOICES
+from ..countries import RESIDENCE_CHOICES
 from ..municipalities import MunicipalityFields
 
 
@@ -22,7 +22,7 @@ class PersonFields(MunicipalityFields):
     last_name = StringField("Last name", validators=[DataRequired(), Length(max=50)])
     birth_date = DateField("Birth date", validators=[DataRequired(), _not_in_the_future])
     is_student = BooleanField("Student")
-    resident_country = SelectField("Country of residence", choices=COUNTRY_NAME_CHOICES, default="PT")
+    resident_country = SelectField("Country of residence", choices=RESIDENCE_CHOICES, default="PT")
 
 
 class ExtendedRegisterForm(PersonFields, RegisterFormV2):

@@ -4,3 +4,20 @@
 .trip-card-museums { font-size: 0.85rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .trip-card .saved-trip-actions { margin-top: auto; display: flex; gap: 1rem; align-items: baseline; }
 .trip-reel-section h2 { font-size: 1.05rem; margin: 0 0 0.25rem; }
+.trip-card.current { border-color: #222; box-shadow: 0 0 0 1px #222; }
+
+/* This trip: name, status and actions. Stays in view, under the page header. */
+.trip-toolbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 1rem; padding: 0.6rem 0.75rem; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+.trip-save { flex: 1 1 14rem; min-width: 0; }
+.trip-name { display: block; }
+.trip-name input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; font-weight: 600; padding: 0.35rem 0.5rem; }
+.trip-toolbar-actions { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; }
+.trip-toolbar-actions form { margin: 0; }
+.trip-toolbar button:not(.link-button) { font: inherit; padding: 0.3rem 0.75rem; border: 1px solid #888; border-radius: 0.4rem; background: #fff; cursor: pointer; }
+.trip-toolbar button.primary { background: #222; border-color: #222; color: #fff; }
+.trip-status { font-size: 0.9rem; color: #555; }
+.trip-status.saved { color: #1a6b2f; }
+.trip-status.changed { color: #8a4b00; font-weight: 700; }
+@media (max-width: 40rem) {
+  .trip-toolbar { position: static; }
+}

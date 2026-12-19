@@ -7,7 +7,7 @@
 {% block content %}
   <div class="auth-card">
     <h1>Edit account</h1>
-    <p class="muted">Ticket prices in the trip planner are worked out from these.</p>
+    <p class="muted">Ticket prices in the trip planner are worked out from these. If you don't share your country or municipality, prices meant for residents are not shown.</p>
     <form method="post" class="auth-form">
       {{ form.hidden_tag() }}
       {{ render_field_with_errors(form.first_name) }}

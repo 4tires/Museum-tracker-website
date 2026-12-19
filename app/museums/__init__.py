@@ -283,6 +283,7 @@ def trip():
     """Plan a visit for the logged-in user: pick museums and dates, compare days, get the cost."""
     plan = parse_trip(request.args, date.today())
     action = request.args.get("action", "")
+    open_trip = _open_trip()          # the saved trip being edited, if ?trip= names one of yours
 
     all_museums = db.session.execute(
         db.select(Museum).order_by(Museum.country, Museum.city, Museum.name)
@@ -294,7 +295,7 @@ def trip():
     # Actions change the plan, then redirect to the plan's own address, so the
     # address in the bar is always a clean one.
     if changed:
-        return redirect(url_for("museums.trip", **serialize_trip(plan)))
+        return redirect(url_for("museums.trip", **_trip_params(plan, open_trip)))
 
     view, traveller = _build_view(plan)
     ages = sorted({age_on(traveller.born, plan.start), age_on(traveller.born, plan.end)})
@@ -319,6 +320,8 @@ def trip():
         max_breaks=MAX_BREAKS,
         duration_text=duration_text,
         saved_trips=saved_trip_rows(current_user.id, date.today()),
+        open_trip=open_trip,
+        has_unsaved_changes=open_trip is not None and _stored_plan_query(open_trip) != urlencode(serialize_trip(plan), doseq=True),
     )
 
 
@@ -357,6 +360,40 @@ def _posted_plan():
     return parse_trip(args, date.today())
 
 
+def _stored_plan_query(saved):
+    """A saved trip's plan, cleaned the way the planner cleans any plan, so that it
+    can be compared with the plan on screen."""
+    plan = parse_trip(MultiDict(parse_qsl(saved.query, keep_blank_values=True)), date.today())
+    return urlencode(serialize_trip(plan), doseq=True)
+
+
+def _open_trip():
+    """The user's saved trip named by ?trip=<id>; None for a new trip, or for an id
+    that is not theirs (treated as no trip at all, so nothing leaks)."""
+    trip_id = whole(request.args.get("trip"))
+    saved = db.session.get(SavedTrip, trip_id) if trip_id is not None else None
+    return saved if saved is not None and saved.user_id == current_user.id else None
+
+
+def _trip_params(plan, saved=None):
+    """The plan's own address, plus which saved trip it is (when it is one)."""
+    params = serialize_trip(plan)
+    if saved is not None:
+        params["trip"] = [str(saved.id)]
+    return params
+
+
+def _free_name(base):
+    """`base`, or "base (copy)", "base (copy 2)"... the first the user hasn't used."""
+    used = set(db.session.execute(
+        db.select(SavedTrip.name).where(SavedTrip.user_id == current_user.id)).scalars())
+    for number in range(1, 1000):
+        name = f"{base[:70]} (copy{'' if number == 1 else f' {number}'})"
+        if name not in used:
+            return name
+    return base[:70] + " (copy)"
+
+
 @bp.post("/trip/saved")
 @auth_required()
 def save_trip():
@@ -364,6 +401,7 @@ def save_trip():
     deletes the old trip or picks another name, nothing is overwritten."""
     plan = _posted_plan()
     name = request.form.get("name", "").strip()[:80]
+    saved = None
     if not name or not plan.museum_ids:
         flash("Give the trip a name and add at least one museum.")
     elif db.session.scalar(
@@ -377,16 +415,71 @@ def save_trip():
         if taken:
             flash(f"You already have a trip called “{name}”. Delete or rename that trip in My trips, or save this one under another name.")
         else:
-            db.session.add(SavedTrip(user_id=current_user.id, name=name,
-                                     query=urlencode(serialize_trip(plan), doseq=True)))
+            saved = SavedTrip(user_id=current_user.id, name=name,
+                              query=urlencode(serialize_trip(plan), doseq=True))
+            db.session.add(saved)
             try:
                 db.session.commit()
             except IntegrityError:           # the same name saved twice at the same moment
                 db.session.rollback()
+                saved = None
                 flash(f"You already have a trip called “{name}”.")
             else:
                 flash(f"Saved “{name}”.")
-    return redirect(url_for("museums.trip", **serialize_trip(plan)))
+    # The trip just saved is now the one open on screen; if nothing was saved, the plan stays as it was.
+    return redirect(url_for("museums.trip", **_trip_params(plan, saved)))
+
+
+@bp.post("/trip/saved/<int:trip_id>/update")
+@auth_required()
+def update_trip(trip_id):
+    """Save the plan on screen into the trip that is open, and rename it if its name was
+    changed. A new name already in use is refused, and then nothing at all is changed."""
+    saved = _own_trip(trip_id)
+    plan = _posted_plan()
+    name = request.form.get("name", "").strip()[:80] or saved.name
+    taken = db.session.execute(
+        db.select(SavedTrip.id).where(
+            SavedTrip.user_id == current_user.id, SavedTrip.name == name, SavedTrip.id != saved.id)
+    ).first()
+    if not plan.museum_ids:
+        flash("A trip needs at least one museum. Nothing was saved.")
+    elif taken:
+        flash(f"You already have a trip called “{name}”. Pick another name. Nothing was saved.")
+    else:
+        saved.name = name
+        saved.query = urlencode(serialize_trip(plan), doseq=True)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash(f"You already have a trip called “{name}”. Nothing was saved.")
+        else:
+            flash(f"Saved the changes to “{name}”.")
+    return redirect(url_for("museums.trip", **_trip_params(plan, saved)))
+
+
+@bp.post("/trip/saved/<int:trip_id>/copy")
+@auth_required()
+def copy_trip(trip_id):
+    """Save the plan on screen as a new trip next to the one that is open (which stays as it was)."""
+    original = _own_trip(trip_id)
+    plan = _posted_plan()
+    count = db.session.scalar(
+        db.select(db.func.count()).select_from(SavedTrip).where(SavedTrip.user_id == current_user.id))
+    if not plan.museum_ids:
+        flash("A trip needs at least one museum. Nothing was saved.")
+        return redirect(url_for("museums.trip", **_trip_params(plan, original)))
+    if count >= MAX_SAVED_TRIPS:
+        flash(f"You can keep up to {MAX_SAVED_TRIPS} saved trips. Delete one to save another.")
+        return redirect(url_for("museums.trip", **_trip_params(plan, original)))
+    # Never an existing name, so nothing is overwritten; the user can rename the copy.
+    copy = SavedTrip(user_id=current_user.id, name=_free_name(original.name),
+                     query=urlencode(serialize_trip(plan), doseq=True))
+    db.session.add(copy)
+    db.session.commit()
+    flash(f"Saved as “{copy.name}”. “{original.name}” is as it was.")
+    return redirect(url_for("museums.trip", **_trip_params(plan, copy)))
 
 
 @bp.route("/trips")

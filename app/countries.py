@@ -6,6 +6,10 @@ member state. The list of countries comes from the pycountry package.
 
 Visitors always see the country's name, never the code: pages use the
 `country_name` filter. Only the admin shows codes.
+
+A user may choose not to share their country (or municipality) of residence. That
+is stored as an empty string: it meets no resident condition, so the user simply
+doesn't get resident-only prices, and country_name("") shows nothing.
 """
 
 import pycountry
@@ -18,8 +22,12 @@ EU_MEMBERS = frozenset({
 })
 
 
+# The choice that stores "" (nothing) as a user's country or municipality of residence.
+NOT_SHARED_LABEL = "I don't want to share that information"
+
+
 def country_name(code: str) -> str:
-    """"PT" -> "Portugal". An unknown code is returned as it is."""
+    """"PT" -> "Portugal". An unknown code is returned as it is; "" (not shared) stays empty."""
     country = pycountry.countries.get(alpha_2=(code or "").upper())
     if country is None:
         return code or ""
@@ -43,9 +51,17 @@ COUNTRY_NAME_CHOICES = [
 ]
 
 
+# The same list for a user's country of residence, which may be left unshared.
+# (A museum's country is not optional, so COUNTRY_NAME_CHOICES stays as it is.)
+RESIDENCE_CHOICES = [SelectChoice("", NOT_SHARED_LABEL), *COUNTRY_NAME_CHOICES]
+
+
 def lives_in(required: str, resident: str) -> bool:
-    """Does someone living in `resident` (a code) meet a `required` country or "EU"?"""
+    """Does someone living in `resident` (a code) meet a `required` country or "EU"?
+    Someone who doesn't share their country ("") meets no requirement."""
     required = (required or "").upper()
+    if not resident:
+        return False
     if required == "EU":
         return resident in EU_MEMBERS
     return required == resident

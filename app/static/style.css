@@ -337,13 +337,9 @@ body {
 .trip-free { color: #666; font-style: italic; }
 .trip-better { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 0.6rem; padding: 0.5rem 0.75rem; background: #eef3fa; border-radius: 0.5rem; font-size: 0.85rem; }
 .trip-better > span { flex: 1 1 14rem; }
-.trip-better button, .trip-save button, .day-settings-toggle { font: inherit; padding: 0.3rem 0.75rem; border: 1px solid #888; border-radius: 0.4rem; background: #fff; cursor: pointer; }
+.trip-better button, .day-settings-toggle { font: inherit; padding: 0.3rem 0.75rem; border: 1px solid #888; border-radius: 0.4rem; background: #fff; cursor: pointer; }
 .day-settings { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
 .day-settings-toggle { display: none; font-size: 0.85rem; }
-.trip-keep { margin-bottom: 1.5rem; }
-.trip-save { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
-.trip-save label { display: grid; gap: 0.2rem; font-size: 0.9rem; font-weight: 600; }
-.trip-save input[type="text"] { font: inherit; padding: 0.3rem 0.5rem; }
 .saved-trips { list-style: none; padding: 0; }
 .saved-trips > li { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: baseline; justify-content: space-between; padding: 0.6rem 0; border-top: 1px solid #eee; }
 .saved-trip-info { flex: 1 1 18rem; min-width: 0; }
