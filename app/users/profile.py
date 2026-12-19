@@ -7,13 +7,13 @@ the caller loads the rows (see users/__init__.py).
 
 Own page or public profile
     build_profile(public=False) is the user's own page. build_profile(public=True)
-    is what everyone else sees: only the username, member since, and the
+    is what everyone else sees: the member name, member since, and the
     activity (visits, reviews). Email, real name, age, residence, student
     status, the wishlist and the trip links stay private, so they are not
     even put in the view (a template can't leak what it never receives).
 
 What the page shows
-    Header    username, name, member since, and the details the trip planner
+    Header    name and member since, and the details the trip planner
               also asks for (age, student, residence). The birth date itself is
               never shown, only the age worked out from it.
     Stats     museums visited, cities, exhibitions seen, reviews, wishlist.
@@ -102,7 +102,7 @@ class ReviewRow:
 
 @dataclass
 class ProfileView:
-    username: str
+    slug: str
     full_name: str
     email: str
     member_since: str           # "December 2026"
@@ -249,7 +249,7 @@ def build_profile(
     member_since = user.created_at.strftime("%B %Y") if user.created_at else ""
     if public:
         return ProfileView(
-            username=user.username, full_name="", email="", member_since=member_since,
+            slug=user.slug, full_name=f"{user.first_name} {user.last_name}".strip(), email="", member_since=member_since,
             age=None, residence="", is_student=False, stats=stats,
             visited_museums=visited_museums, seen_exhibitions=seen_exhibitions,
             reviews=reviews,
@@ -261,7 +261,7 @@ def build_profile(
         wishlist_trip_params = {"m": [w.museum_id for w in wishlist_museums[:max_trip_museums]]}
 
     return ProfileView(
-        username=user.username,
+        slug=user.slug,
         full_name=f"{user.first_name} {user.last_name}".strip(),
         email=user.email,
         member_since=member_since,

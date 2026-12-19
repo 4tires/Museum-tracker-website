@@ -5,7 +5,7 @@
    (public=True). The view never contains private data when public, so the
    `public` checks below are only about wording. #}
 
-{% block title %}Museum Tracker · {{ view.username if public else "My page" }}{% endblock %}
+{% block title %}Museum Tracker · {{ view.full_name if public else "My page" }}{% endblock %}
 
 {% block head %}
   <link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}">
@@ -118,7 +118,7 @@
   {% endif %}
 
   <header class="profile-header">
-    <h1>{{ view.username }}</h1>
+    <h1>{{ view.full_name if public else "My page" }}</h1>
     <p class="muted">
       {% if not public and view.full_name %}{{ view.full_name }}{% if view.member_since %} · {% endif %}{% endif %}
       {% if view.member_since %}Member since {{ view.member_since }}{% endif %}
@@ -149,18 +149,18 @@
         <p>
           <strong>Your profile is {{ "public" if is_public else "private" }}.</strong>
           {% if is_public %}
-            Anyone can see your username, visits and reviews at
-            <a href="{{ url_for('users.public_profile', username=view.username) }}">your public profile</a>.
+            Anyone can see your name, visits and reviews at
+            <a href="{{ url_for('users.public_profile', slug=view.slug) }}">your public profile</a>.
           {% else %}
             Nobody else can see your page. Make it public to share your visits and reviews.
           {% endif %}
-          Your reviews and ratings also appear on the museum and exhibition pages, with your username. Your email, name, age, residence and wishlist are never shown to others.
+          Your reviews and ratings also appear on museum and exhibition pages, with your name. Your email, age, residence and wishlist are never shown to others.
         </p>
         <button type="submit" name="is_public" value="{{ '0' if is_public else '1' }}">
           {{ "Make my profile private" if is_public else "Make my profile public" }}
         </button>
         {% if not is_public %}
-          <a href="{{ url_for('users.public_profile', username=view.username) }}">Preview public profile</a>
+          <a href="{{ url_for('users.public_profile', slug=view.slug) }}">Preview public profile</a>
         {% endif %}
       </form>
     {% endif %}
@@ -200,7 +200,7 @@
     {% if view.visited_museums %}
       {{ rows(view.visited_museums, museum_row, public) }}
     {% elif public %}
-      <p class="muted">{{ view.username }} hasn't visited any museums yet.</p>
+      <p class="muted">{{ view.full_name }} hasn't visited any museums yet.</p>
     {% else %}
       <p class="muted">No museum visits yet. <a href="{{ url_for('museums.museums') }}">Browse the museums</a>.</p>
     {% endif %}
@@ -238,7 +238,7 @@
     {% if view.reviews %}
       {{ rows(view.reviews, review_row, public, limit=5) }}
     {% elif public %}
-      <p class="muted">{{ view.username }} hasn't written any reviews yet.</p>
+      <p class="muted">{{ view.full_name }} hasn't written any reviews yet.</p>
     {% else %}
       <p class="muted">You haven't reviewed anything yet.</p>
     {% endif %}

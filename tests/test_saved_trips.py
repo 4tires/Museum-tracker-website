@@ -29,7 +29,7 @@ def users(app):
         db.session.add(Museum(id=1, name="M1", city="Lisbon", country="PT", address="Street 1"))
         ids = []
         for name in ("ana", "rui"):
-            user = User(username=name, first_name=name, last_name=name, email=f"{name}@example.com",
+            user = User(first_name=name, last_name=name, email=f"{name}@example.com",
                         password="unused", birth_date=date(1990, 1, 1), resident_country="PT",
                         resident_municipality="Lisbon", fs_uniquifier=name)
             db.session.add(user)
@@ -114,7 +114,7 @@ def test_trips_stay_off_the_public_profile(app, users):
     ana = client_for(app, "ana")
     ana.post("/trip/saved", data={"name": "Secret plan", "query": QUERY})
     ana.post("/me/privacy", data={"is_public": "1"})
-    page = app.test_client().get("/users/ana")
+    page = app.test_client().get("/users/ana-ana-1")
     assert page.status_code == 200 and "Secret plan" not in page.get_data(as_text=True)
 
 

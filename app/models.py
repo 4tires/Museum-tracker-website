@@ -32,14 +32,14 @@ class User(UserMixin, db.Model):
     __tablename__ = "user_account"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    username: Mapped[str] = mapped_column(String(50), unique=True)
+    slug: Mapped[str] = mapped_column(String(MAX_SLUG), unique=True, index=True)
     first_name: Mapped[str] = mapped_column(String(50))
     last_name: Mapped[str] = mapped_column(String(50))
     email: Mapped[str] = mapped_column(String(254), unique=True)
     password: Mapped[str] = mapped_column(String(255))
     birth_date: Mapped[date]
     is_student: Mapped[bool] = mapped_column(default=False)
-    # Public profile at /users/<username>; private (only the user sees their page) until switched on.
+    # Public profile at /users/<slug>; private until switched on.
     is_public: Mapped[bool] = mapped_column(default=False, server_default=false())
     resident_country: Mapped[str] = mapped_column(String(2))   # "PT" (see countries.py)
     resident_municipality: Mapped[str] = mapped_column(String(50))
@@ -54,10 +54,10 @@ class User(UserMixin, db.Model):
     )
 
     def __repr__(self) -> str:
-        return f"User(id={self.id!r}, username={self.username!r})"
+        return f"User(id={self.id!r}, email={self.email!r})"
 
     def __str__(self) -> str:
-        return f"{self.username}"
+        return f"{self.email}"
 
 class WalkingTime(db.Model):
     """Minutes of walking between two museums, asked from the routing service
@@ -707,6 +707,25 @@ opening_hours_exhibition = Table(
 
 
 @event.listens_for(Session, "before_flush")
+def _give_new_users_a_slug(session, flush_context, instances):
+    new = [obj for obj in session.new if isinstance(obj, User) and not obj.slug]
+    if not new:
+        return
+    with session.no_autoflush:
+        taken = set(session.scalars(db.select(User.slug).where(User.slug.is_not(None))))
+    from .slugs import slugify
+    for user in new:
+        base = slugify(f"{user.first_name}-{user.last_name}") or "user"
+        number = 1
+        slug = f"{base}-{number}"[:MAX_SLUG].strip("-")
+        while slug in taken:
+            number += 1
+            suffix = f"-{number}"
+            slug = f"{base[:MAX_SLUG-len(suffix)]}{suffix}".strip("-")
+        user.slug = slug
+        taken.add(slug)
+
+
 def _give_new_museums_a_slug(session, flush_context, instances):
     new = [o for o in session.new if isinstance(o, Museum) and not o.slug]
     if not new:
@@ -890,3 +909,4 @@ guided_visit_languages = Table(
     Column("guided_visit_id", ForeignKey("guided_visits.id", ondelete="CASCADE"), primary_key=True),
     Column("language_id", ForeignKey("languages.id", ondelete="CASCADE"), primary_key=True),
 )
+

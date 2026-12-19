@@ -12,7 +12,7 @@
   {% for review, user in page.items %}
     <article class="review">
       <p class="review-by">
-        <a href="{{ url_for('users.public_profile', username=user.username) }}">{{ user.username }}</a>
+        <a href="{{ url_for('users.public_profile', slug=user.slug) }}">{{ user.first_name }} {{ user.last_name }}</a>
         {% if review.rating %}· {{ review.rating }}/10{% endif %}
         <span class="muted">· {{ review.updated_at.strftime("%d/%m/%Y") }}</span>
       </p>

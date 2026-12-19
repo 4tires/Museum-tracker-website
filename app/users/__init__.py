@@ -1,11 +1,11 @@
-"""The user's own page (/me) and the public profile (/users/<username>).
+"""The user's own page (/me) and the public profile (/users/<slug>).
 
 Both are built by build_profile(): /me is private (login required) and shows
-the account's details and wishlist; the public profile shows only a username
+the account's details and wishlist; the public profile shows the member name
 and activity (see profile.py for exactly what is left out).
 
 Each user chooses whether the public profile exists (User.is_public, private by
-default). While it is private, /users/<username> is a 404 for everyone except
+default). While it is private, /users/<slug> is a 404 for everyone except
 the owner, who sees a preview.
 """
 
@@ -99,14 +99,14 @@ def set_privacy():
     return redirect(url_for("users.me"))
 
 
-@bp.route("/users/<username>")
-def public_profile(username):
+@bp.route("/users/<slug>")
+def public_profile(slug):
     user = db.session.execute(
-        db.select(User).where(User.username == username, User.active.is_(True))
+        db.select(User).where(User.slug == slug, User.active.is_(True))
     ).scalar_one_or_none()
     is_own = user is not None and current_user.is_authenticated and current_user.id == user.id
     # A private profile looks exactly like a missing one to everybody but its owner,
-    # who gets a preview (so the page doesn't reveal that the username exists).
+    # who gets a preview (so the page doesn't reveal that the profile exists).
     if user is None or not (user.is_public or is_own):
         abort(404)
     return render_template(

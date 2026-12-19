@@ -14,11 +14,7 @@
         <p class="flash">{{ error }}</p>
       {% endfor %}
 
-      {% if login_user_form.username %}
-        {{ render_field_with_errors(login_user_form.username, autocomplete="username", autofocus=true) }}
-      {% elif login_user_form.email %}
-        {{ render_field_with_errors(login_user_form.email, autocomplete="email", autofocus=true) }}
-      {% endif %}
+      {{ render_field_with_errors(login_user_form.email, autocomplete="email", autofocus=true) }}
       {{ render_field_with_errors(login_user_form.password, autocomplete="current-password") }}
       {{ render_field_with_errors(login_user_form.remember) }}
       {{ login_user_form.submit() }}

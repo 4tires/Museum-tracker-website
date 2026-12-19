@@ -128,7 +128,7 @@ def parse_weekday(value):
         return Weekday[value.strip().upper()].value
 
 USER_COLUMNS = (
-    "username", "first_name", "last_name", "email", "is_admin",
+    "email", "first_name", "last_name", "is_admin",
     "birth_date", "is_student", "resident_country", "resident_municipality",
 )
 
@@ -147,14 +147,15 @@ def seed_users():
         if missing:
             raise ValueError(f"users.csv is missing columns: {', '.join(missing)}")
 
-        username = row.pop("username")
+        email = row["email"]
         is_admin = parse_bool(row.pop("is_admin"))
         row["is_student"] = parse_bool(row.get("is_student"))
         row["birth_date"] = parse_date(row.get("birth_date"))
         row["password"] = shared_password_hash
         row["fs_uniquifier"] = uuid.uuid4().hex
 
-        user = get_or_create(User, username=username, defaults=row)
+        row.pop("email")
+        user = get_or_create(User, email=email, defaults=row)
         if not user.fs_uniquifier:  # row created before the Flask-Security migration
             user.fs_uniquifier = uuid.uuid4().hex
 
@@ -162,7 +163,7 @@ def seed_users():
         if role not in user.roles:
             user.roles.append(role)
 
-        users[username] = user
+        users[email] = user
 
     return users
 
@@ -436,7 +437,7 @@ def seed_guided_visit_languages(guided_visits, museums, languages):
 
 def seed_museum_visits(users, museums):
     for row in read_rows("museum_visits.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         get_or_create(
             MuseumVisit,
@@ -448,14 +449,14 @@ def seed_museum_visits(users, museums):
 
 def seed_museum_wishlists(users, museums):
     for row in read_rows("museum_wishlist.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         get_or_create(MuseumWishlist, user_id=user.id, museum_id=museum.id)
 
 
 def seed_museum_reviews(users, museums):
     for row in read_rows("museum_reviews.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         get_or_create(
             MuseumReview,
@@ -467,7 +468,7 @@ def seed_museum_reviews(users, museums):
 
 def seed_exhibition_visits(users, museums, exhibitions):
     for row in read_rows("exhibition_visits.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         exhibition = require(exhibitions, (museum.id, row["exhibition_name"]), "exhibition")
         get_or_create(
@@ -481,7 +482,7 @@ def seed_exhibition_visits(users, museums, exhibitions):
 
 def seed_exhibition_wishlists(users, museums, exhibitions):
     for row in read_rows("exhibition_wishlist.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         exhibition = require(exhibitions, (museum.id, row["exhibition_name"]), "exhibition")
         get_or_create(ExhibitionWishlist, user_id=user.id, exhibition_id=exhibition.id)
@@ -489,7 +490,7 @@ def seed_exhibition_wishlists(users, museums, exhibitions):
 
 def seed_exhibition_reviews(users, museums, exhibitions):
     for row in read_rows("exhibition_reviews.csv"):
-        user = require(users, row["username"], "user")
+        user = require(users, row["email"], "user")
         museum = require(museums, (row["museum_name"], row["museum_city"]), "museum")
         exhibition = require(exhibitions, (museum.id, row["exhibition_name"]), "exhibition")
         get_or_create(

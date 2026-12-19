@@ -29,10 +29,10 @@ def client(app):
     with app.app_context():
         db.create_all()
         db.session.add(Museum(id=1, name="M", city="Lisbon", country="PT", address="x"))
-        db.session.add(User(id=1, username="ana", first_name="a", last_name="a", email="a@example.com",
+        db.session.add(User(id=1, first_name="a", last_name="a", email="a@example.com",
                             password="x", birth_date=date(1990, 1, 1), resident_country="PT",
                             resident_municipality="Lisbon", fs_uniquifier="ana", is_public=True))
-        db.session.add(User(id=2, username="boss", first_name="b", last_name="b", email="b@example.com",
+        db.session.add(User(id=2, first_name="b", last_name="b", email="b@example.com",
                             password="x", birth_date=date(1990, 1, 1), resident_country="PT",
                             resident_municipality="Lisbon", fs_uniquifier="boss"))
         db.session.commit()

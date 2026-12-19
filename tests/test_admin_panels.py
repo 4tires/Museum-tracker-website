@@ -20,7 +20,7 @@ class TestConfig(Config):
 
 
 def _user(id, name, **extra):
-    return User(id=id, username=name, first_name=name, last_name=name, email=f"{name}@example.com",
+    return User(id=id, first_name=name, last_name=name, email=f"{name}@example.com",
                 password="x", birth_date=date(1990, 1, 1), resident_country="PT",
                 resident_municipality="Lisbon", fs_uniquifier=name, **extra)
 
@@ -177,10 +177,10 @@ def test_guided_visit_needs_a_start_time_and_a_when(app, world):
 def test_user_admin_create_hashes_the_password(app, world):
     boss = as_user(app, "boss")
     boss.post("/admin/user/new/", data={
-        "username": "newbie", "first_name": "N", "last_name": "B", "email": "n@example.com",
+        "first_name": "N", "last_name": "B", "email": "n@example.com",
         "password": "a-long-enough-password", "birth_date": "1990-01-01",
         "resident_country": "PT", "resident_municipality": "Lisbon"})
     with app.app_context():
-        user = db.session.scalar(db.select(User).where(User.username == "newbie"))
+        user = db.session.scalar(db.select(User).where(User.email == "n@example.com"))
         if user is not None:
             assert user.password != "a-long-enough-password"

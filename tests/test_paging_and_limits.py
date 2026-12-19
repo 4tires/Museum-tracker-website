@@ -29,7 +29,7 @@ def client(app):
     with app.app_context():
         db.create_all()
         db.session.add(Museum(id=1, name="M", city="Lisbon", country="PT", address="x"))
-        db.session.add(User(id=1, username="ana", first_name="a", last_name="a", email="a@example.com",
+        db.session.add(User(id=1, first_name="a", last_name="a", email="a@example.com",
                             password="x", birth_date=date(1990, 1, 1), resident_country="PT",
                             resident_municipality="Lisbon", fs_uniquifier="ana", is_public=True))
         db.session.commit()
@@ -68,7 +68,7 @@ def test_museum_list_is_paged(app, client):
 def test_reviews_are_paged_and_keep_their_anchor(app, client):
     with app.app_context():
         for i in range(2, 16):
-            db.session.add(User(id=i, username=f"u{i}", first_name="a", last_name="a",
+            db.session.add(User(id=i, first_name="a", last_name="a",
                                 email=f"u{i}@example.com", password="x", birth_date=date(1990, 1, 1),
                                 resident_country="PT", resident_municipality="Lisbon",
                                 fs_uniquifier=f"u{i}", is_public=True))

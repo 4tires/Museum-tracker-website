@@ -34,7 +34,7 @@ def world(app):
         db.session.add(Exhibition(id=2, museum_id=1, name="Old", is_permanent=False,
                                   start_date=date(2020, 1, 1), end_date=date(2020, 6, 1)))
         for name in ("ana", "rui"):
-            db.session.add(User(username=name, first_name=name, last_name=name, email=f"{name}@example.com",
+            db.session.add(User(first_name=name, last_name=name, email=f"{name}@example.com",
                                 password="unused", birth_date=date(1990, 1, 1), resident_country="PT",
                                 resident_municipality="Lisbon", fs_uniquifier=name))
         db.session.commit()

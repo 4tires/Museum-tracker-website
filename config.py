@@ -18,8 +18,8 @@ class Config:
     # Walking times between museums (museums/walking.py); without a key the planner keeps its default.
     OPENROUTESERVICE_API_KEY = os.environ.get("OPENROUTESERVICE_API_KEY")
     SECURITY_REGISTERABLE = True
-    SECURITY_USERNAME_ENABLE = True
-    SECURITY_USERNAME_REQUIRED = True
+    SECURITY_USERNAME_ENABLE = False
+    SECURITY_USERNAME_REQUIRED = False
     SECURITY_SEND_REGISTER_EMAIL = False
     # SECURITY_CONFIRMABLE = True
     SECURITY_CHANGEABLE = True

@@ -1,5 +1,5 @@
-﻿username;museum_name;museum_city
-alice;Museu Nacional dos Coches;Lisbon
-bob;Museu do Aljube – Resistência e Liberdade;Lisbon
-carla;Museu do Oriente;Lisbon
-erin;Museu Fictício de Arte Moderna;Porto
+﻿email;museum_name;museum_city
+alice@example.com;Museu Nacional dos Coches;Lisbon
+bob@example.com;Museu do Aljube – Resistência e Liberdade;Lisbon
+carla@example.com;Museu do Oriente;Lisbon
+erin@example.com;Museu Fictício de Arte Moderna;Porto

@@ -68,9 +68,10 @@ class BaseView(AdminAccessMixin, ModelView):
 
 
 class UserView(BaseView):
+    column_searchable_list = ("email", "first_name", "last_name")
     column_exclude_list = ("password", "fs_uniquifier")
     form_excluded_columns = (
-        "password", "fs_uniquifier", "created_at",
+        "password", "fs_uniquifier", "slug", "created_at",
         "museum_visits", "museum_wishlist", "museum_reviews",
         "exhibition_visits", "exhibition_wishlist", "exhibition_reviews",
     )
@@ -296,37 +297,37 @@ class ReadOnlyActivityView(BaseView):
 class MuseumReviewView(ReadOnlyActivityView):
     column_list = ("user", "museum", "rating", "review", "created_at")
     column_formatters = {**BaseView.column_formatters, "review": _short("review")}
-    column_searchable_list = ("user.username", "museum.name", "review")
+    column_searchable_list = ("user.email", "museum.name", "review")
     column_filters = ("museum.name", "rating", "created_at")
 
 
 class ExhibitionReviewView(ReadOnlyActivityView):
     column_list = ("user", "exhibition", "rating", "review", "created_at")
     column_formatters = {**BaseView.column_formatters, "review": _short("review")}
-    column_searchable_list = ("user.username", "exhibition.name", "review")
+    column_searchable_list = ("user.email", "exhibition.name", "review")
     column_filters = ("exhibition.name", "rating", "created_at")
 
 
 class MuseumVisitView(ReadOnlyActivityView):
     column_list = ("user", "museum", "visit_date")
-    column_searchable_list = ("user.username", "museum.name")
+    column_searchable_list = ("user.email", "museum.name")
     column_filters = ("museum.name", "visit_date")
 
 
 class ExhibitionVisitView(ReadOnlyActivityView):
     column_list = ("user", "exhibition", "visit_date", "duration_minutes")
-    column_searchable_list = ("user.username", "exhibition.name")
+    column_searchable_list = ("user.email", "exhibition.name")
     column_filters = ("exhibition.name", "visit_date")
 
 
 class MuseumWishlistView(ReadOnlyActivityView):
     column_list = ("user", "museum")
-    column_searchable_list = ("user.username", "museum.name")
+    column_searchable_list = ("user.email", "museum.name")
 
 
 class ExhibitionWishlistView(ReadOnlyActivityView):
     column_list = ("user", "exhibition")
-    column_searchable_list = ("user.username", "exhibition.name")
+    column_searchable_list = ("user.email", "exhibition.name")
 
 admin = Admin(
     name="Administration",
